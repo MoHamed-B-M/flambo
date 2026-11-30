@@ -4,13 +4,14 @@ import com.pranshulgg.recordmaster.core.data.AudioFileStore
 import com.pranshulgg.recordmaster.core.data.Recording
 import org.jaudiotagger.audio.AudioFileIO
 import org.jaudiotagger.tag.FieldKey
+import org.jaudiotagger.tag.images.ArtworkFactory
 import java.io.File
 import java.util.logging.Level
 import java.util.logging.Logger
 
 /**
- * Writes user-editable metadata (title/author) into the physical audio file.
- * Best-effort: unsupported formats, content URIs, and IO/tagging failures are ignored.
+ * Writes user-editable metadata into the physical audio file. Text tags are
+ * best-effort; editor cover art is explicit and hard-fails when unsupported.
  */
 object MetadataHelper {
 
@@ -44,6 +45,24 @@ object MetadataHelper {
                 runCatching { tag.deleteField(FieldKey.ARTIST) }
             }
 
+            audioFile.commit()
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /** Embeds a JPEG/PNG cover into formats that support artwork. Hard-fails. */
+    fun writeCoverArt(file: File, imagePath: String): Boolean {
+        if (imagePath.isBlank() || !file.exists() || !file.isFile) return false
+        val image = File(imagePath)
+        if (!image.exists() || !image.isFile || image.length() <= 0L) return false
+        return try {
+            val audioFile = AudioFileIO.read(file)
+            val tag = audioFile.tag ?: audioFile.createDefaultTag().also { audioFile.tag = it }
+            val artwork = ArtworkFactory.createArtworkFromFile(image)
+            runCatching { tag.deleteArtworkField() }
+            tag.setField(artwork)
             audioFile.commit()
             true
         } catch (_: Throwable) {

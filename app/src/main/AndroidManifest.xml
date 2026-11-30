@@ -72,6 +72,23 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- Android "Open with" / "Edit with" entry for audio files. -->
+        <activity
+            android:name=".ui.EditorEntryActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/editor_label"
+            android:theme="@style/Theme.RecordMaster">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.EDIT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+        </activity>
+
         <!-- Automation "launch app shortcut" pickers (Key Mapper, Tasker):
              shows the discrete-action picker; the handler below performs it.
              Disabled until the user opts in via Settings -> Automation. -->

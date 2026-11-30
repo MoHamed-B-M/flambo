@@ -4,7 +4,7 @@ import android.os.Build
 import com.pranshulgg.recordmaster.core.record.FinalAudioEncoding
 import java.io.File
 
-/** Applies the final encode selected by the frozen take plan. */
+/** Applies the final encode selected by the frozen take plan or editor export. */
 object FinalAudioEncoder {
 
     fun encode(
@@ -14,6 +14,7 @@ object FinalAudioEncoder {
         bitRate: Int
     ): Boolean = when (encoding) {
         FinalAudioEncoding.NONE -> false
+        FinalAudioEncoding.AAC -> AacFinalEncoder.encode(source, target, bitRate)
         FinalAudioEncoding.FLAC -> FlacFinalEncoder.encode(source, target)
         FinalAudioEncoding.VORBIS -> VorbisFinalEncoder.encode(source, target)
         FinalAudioEncoding.OPUS ->

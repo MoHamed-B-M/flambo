@@ -6,6 +6,7 @@ package com.pranshulgg.recordmaster.core.record
  */
 enum class FinalAudioEncoding {
     NONE,
+    AAC,
     FLAC,
     VORBIS,
     OPUS

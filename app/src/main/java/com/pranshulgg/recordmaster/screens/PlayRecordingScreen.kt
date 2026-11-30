@@ -200,6 +200,18 @@ fun PlayRecordingScreen(
             },
             subtitle = { Text("$date at $time") },
             actions = {
+                IconButton(
+                    onClick = {
+                        playback.stopIfCurrent(filePath)
+                        navController.navigate("edit/${Uri.encode(filePath)}")
+                    }
+                ) {
+                    Symbol(
+                        R.drawable.edit_24px,
+                        desc = "Edit recording",
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
                 DropdownMenu(
                     navController,
                     onDelete = {

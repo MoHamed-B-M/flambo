@@ -38,6 +38,7 @@ import com.pranshulgg.recordmaster.screens.AboutScreen
 import com.pranshulgg.recordmaster.screens.AccessibilitySettingsPage
 import com.pranshulgg.recordmaster.screens.AppLooksSettingsPage
 import com.pranshulgg.recordmaster.screens.AutomationSettingsPage
+import com.pranshulgg.recordmaster.screens.AudioEditorScreen
 import com.pranshulgg.recordmaster.screens.HomeScreen
 import com.pranshulgg.recordmaster.screens.PlayRecordingScreen
 import com.pranshulgg.recordmaster.screens.PlaybackSettingsPage
@@ -334,6 +335,18 @@ class MainActivity : ComponentActivity() {
                         val path = encoded?.let { android.net.Uri.decode(it) }
                         path?.let { PlayRecordingScreen(filePath = it, onDone = { navController.popBackStack() }, navController = navController, playback = playbackController) }
                     }
+                    composable("edit/{path}") { backStackEntry ->
+                        val encoded = backStackEntry.arguments?.getString("path")
+                        val path = encoded?.let { android.net.Uri.decode(it) }
+                        path?.let {
+                            AudioEditorScreen(
+                                path = it,
+                                onDone = { navController.popBackStack() },
+                                snackbarHostState = snackbarHostState,
+                                playback = playbackController
+                            )
+                        }
+                    }
                     composable(
                         "OpenAboutScreen",
 
@@ -414,6 +427,18 @@ class MainActivity : ComponentActivity() {
     private fun handleShortcutIntent(intent: Intent?) {
         val target = intent ?: return
         val action = target.action ?: return
+
+        if (action == ACTION_EDIT_AUDIO) {
+            val path = target.getStringExtra(EXTRA_EDITOR_PATH)
+            target.action = null
+            target.removeExtra(EXTRA_EDITOR_PATH)
+            setIntent(target)
+            if (!path.isNullOrBlank()) {
+                pendingRoute = "edit/${android.net.Uri.encode(path)}"
+            }
+            return
+        }
+
         val known = setOf(
             RecordingShortcut.ACTION_START_RECORDING, RecordingShortcut.ACTION_PAUSE_RECORDING,
             RecordingShortcut.ACTION_RECORD, RecordingShortcut.ACTION_PAUSE,
@@ -500,9 +525,13 @@ class MainActivity : ComponentActivity() {
         true
     }
 
-    private companion object {
+    companion object {
         /** Must match the `composable("record")` route in [setContent]. */
         const val ROUTE_RECORD = "record"
+
+        /** Sent by the exported Open With trampoline. */
+        const val ACTION_EDIT_AUDIO = "com.flambo.recorder.ACTION_EDIT_AUDIO"
+        const val EXTRA_EDITOR_PATH = "com.flambo.recorder.EXTRA_EDITOR_PATH"
     }
 }
 

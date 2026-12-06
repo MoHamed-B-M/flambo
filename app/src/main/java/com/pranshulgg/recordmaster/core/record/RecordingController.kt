@@ -244,7 +244,7 @@ class RecordingController(
         return startWithPlan(plan, noiseReduction, input, device, location)
     }
 
-    private fun startWithPlan(
+    private suspend fun startWithPlan(
         plan: RecordingPipelinePlan,
         noiseReduction: Boolean,
         input: MicrophoneInput,
@@ -271,20 +271,25 @@ class RecordingController(
         activeChunkIntervalMs = 0L
         chunkRotationJob?.cancel()
         _pendingBookmarks.value = emptyList()
-        // Each take gets its own folder so a crash leaves an orphaned session
-        // that recovery can attribute to one recording.
-        chunkSessionDir = File(repository.tempChunksDir(), "take_${System.currentTimeMillis()}")
-            .apply { mkdirs() }
 
-        if (!applyInputRoute(input, device)) {
-            failStart("Couldn't route audio to ${input.displayName}.")
-            return false
-        }
+        // MediaRecorder/AudioRecord start, route setup and file creation can block;
+        // run them off the main thread to avoid a start-time ANR.
+        val prepared = withContext(Dispatchers.IO) {
+            chunkSessionDir = File(repository.tempChunksDir(), "take_${System.currentTimeMillis()}")
+                .apply { mkdirs() }
 
-        if (!startNewChunk()) {
-            failStart("Couldn't open the audio input for this recording.")
-            return false
+            if (!applyInputRoute(input, device)) {
+                failStart("Couldn't route audio to ${input.displayName}.")
+                return@withContext false
+            }
+
+            if (!startNewChunk()) {
+                failStart("Couldn't open the audio input for this recording.")
+                return@withContext false
+            }
+            true
         }
+        if (!prepared) return false
 
         _state.value = RecorderState(
             isRecording = true,
@@ -299,7 +304,13 @@ class RecordingController(
         )
 
         if (!startForegroundService()) {
-            failStart("Couldn't start the recording foreground service.")
+            // Service start failed (e.g. FGS restricted). Tear down the already-started
+            // capture on IO so we don't block main or leak the recorder.
+            withContext(Dispatchers.IO) {
+                stopActiveCapture()
+                bluetoothRoute.release()
+                failStart("Couldn't start the recording foreground service.")
+            }
             return false
         }
 
@@ -521,7 +532,8 @@ class RecordingController(
         val app = appContext as? RecordMasterApp ?: return false
         val config = app.prefs.recordingConfig()
         val noiseReduction = app.prefs.noiseReductionFlow.first()
-        pendingTitle = generateRecordingName(System.currentTimeMillis())
+        // Name generation scans recordings dir; keep file IO off the main thread.
+        pendingTitle = withContext(Dispatchers.IO) { generateRecordingName(System.currentTimeMillis()) }
         return start(config, noiseReduction)
     }
 
@@ -541,7 +553,7 @@ class RecordingController(
     suspend fun peekNextTitle(): String {
         val current = pendingTitle
         if (_state.value.isRecording && current != null) return current
-        val name = generateRecordingName(System.currentTimeMillis())
+        val name = withContext(Dispatchers.IO) { generateRecordingName(System.currentTimeMillis()) }
         if (_state.value.isRecording) pendingTitle = name
         return name
     }

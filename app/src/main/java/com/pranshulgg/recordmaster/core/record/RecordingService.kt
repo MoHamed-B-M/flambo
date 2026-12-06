@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.pranshulgg.recordmaster.MainActivity
 import com.pranshulgg.recordmaster.R
@@ -192,6 +193,8 @@ class RecordingService : Service() {
                     stopSelf()
                     break
                 }
+                val seconds = state.elapsedMs / 1000L
+                Log.d("RecordingService", "Timer tick: ${seconds}s elapsedMs=${state.elapsedMs} paused=${state.isPaused}")
                 notify(buildNotification(state))
                 delay(1000)
             }

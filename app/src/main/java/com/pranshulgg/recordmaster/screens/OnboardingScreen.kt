@@ -128,10 +128,10 @@ fun OnboardingScreen(
         label = "micPulse",
     )
 
-    val cookieShape = remember { MaterialShapes.Cookie9Sided.toShape() }
-    val cloverShape = remember { MaterialShapes.Clover4Leaf.toShape() }
-    val pillShape = remember { MaterialShapes.Pill.toShape() }
-    val sunnyShape = remember { MaterialShapes.Sunny.toShape() }
+    val cookieShape = MaterialShapes.Cookie9Sided.toShape()
+    val cloverShape = MaterialShapes.Clover4Leaf.toShape()
+    val pillShape = MaterialShapes.Pill.toShape()
+    val sunnyShape = MaterialShapes.Sunny.toShape()
 
     Surface(
         modifier = Modifier.fillMaxSize(),

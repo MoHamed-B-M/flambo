@@ -1,5 +1,10 @@
 package com.pranshulgg.recordmaster.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.EaseInOutSine
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -23,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,8 +47,12 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
@@ -66,6 +76,7 @@ private data class OnboardingPage(
 fun OnboardingScreen(
     onFinished: () -> Unit,
 ) {
+    val context = LocalContext.current
     val pages = remember {
         listOf(
             OnboardingPage(
@@ -86,6 +97,44 @@ fun OnboardingScreen(
         )
     }
     val pagerState = rememberPagerState(pageCount = { pages.size })
+    val pagerScope = rememberCoroutineScope()
+
+    fun hasMicPermission(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    fun hasNotificationPermission(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+
+    var micGranted by remember { mutableStateOf(hasMicPermission()) }
+    var notificationsGranted by remember { mutableStateOf(hasNotificationPermission()) }
+    var finishAfterPermissionFlow by remember { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = {
+            notificationsGranted = hasNotificationPermission()
+            if (finishAfterPermissionFlow) onFinished()
+        }
+    )
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { granted ->
+            micGranted = granted || hasMicPermission()
+            val needsNotificationPermission =
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission()
+            if (finishAfterPermissionFlow && needsNotificationPermission) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                notificationsGranted = hasNotificationPermission()
+                if (finishAfterPermissionFlow) onFinished()
+            }
+        }
+    )
 
     val infinite = rememberInfiniteTransition(label = "onboarding-bg")
     val rotationA by infinite.animateFloat(
@@ -311,13 +360,37 @@ fun OnboardingScreen(
                                         verticalArrangement = Arrangement.spacedBy(14.dp),
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
-                                        FeaturePill(
+                                        PermissionPill(
                                             title = "Microphone",
                                             body = "Needed to capture your recordings.",
+                                            granted = micGranted,
+                                            buttonLabel = if (micGranted) "Allowed" else "Allow microphone",
+                                            onClick = {
+                                                if (hasMicPermission()) {
+                                                    micGranted = true
+                                                } else {
+                                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                                }
+                                            },
                                         )
-                                        FeaturePill(
+                                        PermissionPill(
                                             title = "Notifications",
                                             body = "Shows recording status while Flambo works in the background.",
+                                            granted = notificationsGranted,
+                                            buttonLabel = when {
+                                                notificationsGranted -> "Allowed"
+                                                Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU -> "Not needed"
+                                                else -> "Allow notifications"
+                                            },
+                                            onClick = {
+                                                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                                                    notificationsGranted = true
+                                                } else if (hasNotificationPermission()) {
+                                                    notificationsGranted = true
+                                                } else {
+                                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                                }
+                                            },
                                         )
                                     }
                                 }
@@ -343,16 +416,22 @@ fun OnboardingScreen(
                     animationSpec = spring(dampingRatio = 0.5f, stiffness = 400f),
                     label = "onboarding-button-scale",
                 )
-                val pagerScope = rememberCoroutineScope()
 
                 Button(
                     onClick = {
-                        if (isLastPage) {
-                            onFinished()
-                        } else {
-                            pagerScope.launch {
-                                pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                        when {
+                            !isLastPage -> {
+                                pagerScope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
                             }
+                            !hasMicPermission() -> {
+                                finishAfterPermissionFlow = true
+                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission() -> {
+                                finishAfterPermissionFlow = true
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                            else -> onFinished()
                         }
                     },
                     interactionSource = interactionSource,
@@ -370,7 +449,12 @@ fun OnboardingScreen(
                     ),
                 ) {
                     Text(
-                        text = if (isLastPage) "Start Recording" else "Next",
+                        text = when {
+                            !isLastPage -> "Next"
+                            !micGranted -> "Allow microphone"
+                            !notificationsGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> "Allow notifications"
+                            else -> "Start Recording"
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -404,6 +488,51 @@ private fun FeaturePill(
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+@Composable
+private fun PermissionPill(
+    title: String,
+    body: String,
+    granted: Boolean,
+    buttonLabel: String,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f))
+            .padding(horizontal = 20.dp, vertical = 18.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(14.dp))
+        Button(
+            onClick = onClick,
+            enabled = !granted,
+            shape = RoundedCornerShape(18.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (granted) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primary,
+                contentColor = if (granted) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimary,
+                disabledContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                disabledContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ),
+        ) {
+            Text(buttonLabel)
+        }
     }
 }
 

@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.media.AudioDeviceInfo
 import android.media.MediaRecorder
 import android.os.Build
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.pranshulgg.recordmaster.RecordMasterApp
 import com.pranshulgg.recordmaster.core.audio.AudioChunkMerger
@@ -113,6 +114,9 @@ class RecordingController(
     val pendingBookmarks: StateFlow<List<Long>> = _pendingBookmarks.asStateFlow()
 
     companion object {
+        private const val TAG = "RecordingController"
+        private const val MIN_SAVE_DURATION_MS = 1_000L
+
         var instance: RecordingController? = null
             private set
     }
@@ -292,6 +296,7 @@ class RecordingController(
         }
         if (!prepared) return false
 
+        Log.d(TAG, "Recording prepared: file=${currentChunkFile?.absolutePath} format=${plan.effectiveConfig.format} input=${input.displayName}")
         _state.value = RecorderState(
             isRecording = true,
             isPaused = false,
@@ -318,6 +323,7 @@ class RecordingController(
         startSampling()
         startChunkRotation()
         runCatching { onRecordingStarted?.invoke() }
+        Log.d(TAG, "Recording started")
         return true
     }
 
@@ -381,7 +387,9 @@ class RecordingController(
             mediaRecorder.setOutputFile(file.absolutePath)
             mediaRecorder.prepare()
             mediaRecorder.start()
-        } catch (_: Exception) {
+            Log.d(TAG, "MediaRecorder started: ${file.name} sr=${plan.effectiveConfig.quality.sampleRate} br=${plan.effectiveConfig.quality.bitRate} ch=${plan.effectiveConfig.channels.channelCount}")
+        } catch (e: Exception) {
+            Log.e(TAG, "MediaRecorder start failed", e)
             runCatching { mediaRecorder.release() }
             runCatching { file.delete() }
             return false
@@ -409,13 +417,17 @@ class RecordingController(
                 audioSource = source,
                 preferredDevice = activeInputDevice
             )
+        }.onFailure { e ->
+            Log.e(TAG, "PcmWavChunkWriter start failed", e)
         }.getOrDefault(false)
 
         if (!started) {
+            Log.e(TAG, "PcmWavChunkWriter failed to start: sr=${plan.effectiveConfig.quality.sampleRate} ch=${plan.effectiveConfig.channels.channelCount}")
             runCatching { writer.stop() }
             runCatching { file.delete() }
             return false
         }
+        Log.d(TAG, "PcmWavChunkWriter started: ${file.name} sr=${plan.effectiveConfig.quality.sampleRate} ch=${plan.effectiveConfig.channels.channelCount}")
 
         wavWriter = writer
         currentChunkFile = file
@@ -518,6 +530,11 @@ class RecordingController(
             // don't let the stale read clobber the newer take's interval.
             if (!coroutineContext.isActive) return@launch
             activeChunkIntervalMs = interval.minutes * 60_000L
+            if (activeChunkIntervalMs <= 0L) {
+                Log.d(TAG, "Auto-save rotation disabled")
+                return@launch
+            }
+            Log.d(TAG, "Auto-save rotation enabled: ${interval.minutes} min")
             runChunkRotationLoop()
         }
     }
@@ -674,7 +691,7 @@ class RecordingController(
         val qualityName = current.quality.name
         val location = activeLocation
         val titleToUse = pendingTitle
-        val duration = totalRecordedMs.coerceAtLeast(300L)
+        val duration = totalRecordedMs.coerceAtLeast(0L)
         val oldReviewFile = reviewFile
         val sessionDir = chunkSessionDir
         val mergeStrategy = activePlan?.mergeStrategy ?: RecordingMergeStrategy.MPEG4_STREAM_COPY
@@ -696,11 +713,16 @@ class RecordingController(
         bluetoothRoute.release()
         stopForegroundService()
 
-        if (finalized.isEmpty()) {
+        if (finalized.isEmpty() || duration < MIN_SAVE_DURATION_MS) {
+            finalized.forEach { runCatching { it.file.delete() } }
             oldReviewFile?.let { runCatching { it.delete() } }
             runCatching { sessionDir?.deleteRecursively() }
+            Log.w(TAG, "Discarding recording: finalized=${finalized.size} duration=${duration}ms")
             scope.launch {
-                onError?.invoke("Nothing to save — the recording was empty.")
+                onError?.invoke(
+                    if (duration < MIN_SAVE_DURATION_MS) "Recording was too short to save."
+                    else "Nothing to save - the recording was empty."
+                )
             }
             return
         }
@@ -712,8 +734,19 @@ class RecordingController(
             )
             if (!mergeChunks(finalized, merged, mergeStrategy)) {
                 runCatching { merged.delete() }
+                finalized.forEach { runCatching { it.file.delete() } }
+                runCatching { sessionDir?.deleteRecursively() }
                 withContext(Dispatchers.Main) {
                     onError?.invoke("Couldn't save this recording. Please try again.")
+                }
+                return@launch
+            }
+            if (!merged.exists() || merged.length() <= 0L) {
+                runCatching { merged.delete() }
+                finalized.forEach { runCatching { it.file.delete() } }
+                runCatching { sessionDir?.deleteRecursively() }
+                withContext(Dispatchers.Main) {
+                    onError?.invoke("Nothing to save - the recording was empty.")
                 }
                 return@launch
             }
@@ -794,6 +827,8 @@ class RecordingController(
         amplitudeJob?.cancel()
         amplitudeJob = scope.launch {
             val samples = mutableListOf<Float>()
+            Log.d(TAG, "Sampling loop started")
+            var ticks = 0
             while (_state.value.isRecording && !_state.value.isPaused) {
                 val raw = if (activePlan?.captureStrategy == RecordingCaptureStrategy.PCM_WAV) {
                     wavWriter?.peekAmplitude() ?: 0
@@ -826,8 +861,13 @@ class RecordingController(
                     peaks = samples.toList(),
                     elapsedMs = elapsed.coerceAtLeast(0L)
                 )
+                ticks++
+                if (ticks % 11 == 0) {
+                    Log.d(TAG, "Timer tick: ${elapsed}ms (recording=${_state.value.isRecording} paused=${_state.value.isPaused})")
+                }
                 delay(90)
             }
+            Log.d(TAG, "Sampling loop ended at ${totalRecordedMs}ms")
         }
     }
 

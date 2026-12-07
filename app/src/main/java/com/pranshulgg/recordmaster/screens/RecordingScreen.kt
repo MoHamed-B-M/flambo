@@ -330,7 +330,10 @@ fun RecordingScreen(onDone: () -> Unit) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .fillMaxHeight(fraction = 0.7f)
+                        .then(
+                            if (isPaused) Modifier.weight(1f, fill = true).heightIn(min = 140.dp)
+                            else Modifier.fillMaxHeight(fraction = 0.7f)
+                        )
                         .clip(MaterialTheme.shapes.extraLarge)
                         .background(MaterialTheme.colorScheme.surfaceContainer),
                     contentAlignment = Alignment.Center
@@ -803,8 +806,8 @@ private fun ReviewControls(
 private fun ResumeActionButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
     FilledTonalButton(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 56.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+        modifier = modifier.heightIn(min = 64.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
     ) {
         ReviewActionButtonContent(R.drawable.fiber_manual_record_24px, "Resume recording")
     }
@@ -814,8 +817,8 @@ private fun ResumeActionButton(modifier: Modifier = Modifier, onClick: () -> Uni
 private fun SaveActionButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
     Button(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 56.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+        modifier = modifier.heightIn(min = 64.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
     ) {
         ReviewActionButtonContent(R.drawable.check, "Save & exit")
     }

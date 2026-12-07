@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -172,6 +173,28 @@ fun AboutScreen(snackbarHostState: SnackbarHostState, navController: NavControll
                     .clickable(
                         onClick = {
                             uriHandler.openUri("https://github.com/MoHamed-B-M/flambo/issues/")
+                        }
+                    )
+                    .height(68.dp)
+            )
+            ListItem(
+                headlineContent = { Text("Join our Telegram") },
+                supportingContent = { Text("Get updates and community support") },
+                leadingContent = {
+                    IconAvatarLeading(
+                        R.drawable.send_24px,
+                        containerColor = Color(0xFF229ED9).copy(alpha = 0.15f),
+                        iconColor = Color(0xFF229ED9)
+                    )
+                },
+                modifier = Modifier
+                    .clickable(
+                        onClick = {
+                            val intent = Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://t.me/flambomd3")
+                            )
+                            context.startActivity(intent)
                         }
                     )
                     .height(68.dp)
@@ -341,15 +364,19 @@ fun CheckForUpdateBtn(
 }
 
 @Composable
-fun IconAvatarLeading(icon: Int) {
+fun IconAvatarLeading(
+    icon: Int,
+    containerColor: Color = MaterialTheme.colorScheme.primaryContainer,
+    iconColor: Color = MaterialTheme.colorScheme.onPrimaryContainer
+) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(46.dp)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primaryContainer)
+            .background(containerColor)
     ) {
-        Symbol(icon, color = MaterialTheme.colorScheme.onPrimaryContainer)
+        Symbol(icon, color = iconColor)
     }
 }
 

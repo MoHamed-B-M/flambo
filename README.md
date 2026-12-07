@@ -3,6 +3,7 @@
   <h1>Flambo 2.0</h1>
   <p><em>A calm yet expressive voice recorder for Android — record, transcribe, and keep everything on your device.</em></p>
   <p><img src="readme%20photos/flambo%202.0.jpg" width="720" style="max-width: 100%; height: auto;" alt="Flambo 2.0" /></p>
+<p><img src="readme%20photos/visual-qr-stamp-2026-12-07.png" width="320" style="max-width: 100%; height: auto;" alt="Flambo QR Code" /></p>
   <p>
     <a href="https://m3.material.io/blog/introducing-m3-expressive"><img src="https://img.shields.io/badge/Material_3-Expressive-6750A4?style=for-the-badge&logo=materialdesign&logoColor=white" alt="Material 3 Expressive" /></a>
     <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.2.21-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin 2.2.21" /></a>

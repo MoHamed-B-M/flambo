@@ -197,7 +197,8 @@ class RecordingController(
 
         // A paused take has no live backend; the override applies on resume.
         if (current.isPaused) return null
-        return if (rotateChunk()) {
+        val rotated = withContext(Dispatchers.IO) { rotateChunkBlocking() }
+        return if (rotated) {
             null
         } else {
             "Couldn't switch to ${input.displayName}. Recording paused."

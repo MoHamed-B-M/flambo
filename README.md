@@ -48,7 +48,14 @@ Our biggest update yet: Flambo is redesigned from the ground up in Material 3 Ex
 ## Screenshots
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Screenshots-Comming_soon-6750A4?style=for-the-badge" alt="Screenshots — Comming soon" />
+  <img src="screenshots/home.jpg" width="180" alt="Home screen" />
+  <img src="screenshots/recording.jpg" width="180" alt="Recording screen" />
+  <img src="screenshots/playback.jpg" width="180" alt="Playback screen" />
+  <img src="screenshots/settings.jpg" width="180" alt="Settings screen" />
+</p>
+<p align="center">
+  <img src="screenshots/about.jpg" width="180" alt="About screen" />
+  <img src="screenshots/trash.jpg" width="180" alt="Trash screen" />
 </p>
 
 ## Get the app

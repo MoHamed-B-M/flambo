@@ -1,0 +1,615 @@
+package com.pranshulgg.recordmaster.screens
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import com.pranshulgg.recordmaster.R
+import com.pranshulgg.recordmaster.RecordMasterApp
+import com.pranshulgg.recordmaster.core.audio.EnhanceStrength
+import com.pranshulgg.recordmaster.core.data.PreferencesManager
+import com.pranshulgg.recordmaster.core.data.StorageVolumes
+import com.pranshulgg.recordmaster.core.domain.AutoSaveInterval
+import com.pranshulgg.recordmaster.core.domain.MicrophoneInput
+import com.pranshulgg.recordmaster.core.domain.MicrophoneInputKind
+import com.pranshulgg.recordmaster.core.domain.RecordingQuality
+import com.pranshulgg.recordmaster.core.domain.RecordingFormat
+import com.pranshulgg.recordmaster.core.playback.PlaybackController
+import com.pranshulgg.recordmaster.core.record.AutomationTriggers
+import com.pranshulgg.recordmaster.core.record.RecordingCapabilities
+import com.pranshulgg.recordmaster.core.record.RecordingCapabilityProber
+import com.pranshulgg.recordmaster.core.stt.SpeechModelCatalog
+import com.pranshulgg.recordmaster.helpers.PreferencesHelper
+import com.pranshulgg.recordmaster.ui.components.SettingSection
+import com.pranshulgg.recordmaster.ui.components.SettingTile
+import com.pranshulgg.recordmaster.ui.components.SettingsTileIcon
+import com.pranshulgg.recordmaster.utils.formatBytes
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+/** Language choices shared by the Settings summary row and the picker dialog. */
+val WhisperLanguages: List<Pair<String, String>> = listOf(
+    "" to "Auto-detect",
+    "en" to "English",
+    "es" to "Spanish",
+    "fr" to "French",
+    "de" to "German",
+    "it" to "Italian",
+    "pt" to "Portuguese",
+    "ru" to "Russian",
+    "ja" to "Japanese",
+    "zh" to "Chinese",
+    "ko" to "Korean",
+    "ar" to "Arabic",
+    "hi" to "Hindi",
+    "tr" to "Turkish",
+    "pl" to "Polish",
+    "nl" to "Dutch"
+)
+
+fun whisperLanguageLabel(tag: String): String =
+    WhisperLanguages.firstOrNull { it.first == tag }?.second ?: "Auto-detect"
+
+fun playbackSpeedLabel(speed: Float): String =
+    if (speed == 1f) "1x" else String.format(Locale.US, "%.2fx", speed)
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun RecordingSettingsSection(
+    app: RecordMasterApp,
+    scope: CoroutineScope,
+    showMessage: suspend (String) -> Unit
+) {
+    val quality by app.prefs.qualityFlow.collectAsState(initial = RecordingQuality.HIGH)
+    val noiseReduction by app.prefs.noiseReductionFlow.collectAsState(initial = true)
+    val keepOriginal by app.prefs.keepOriginalFlow.collectAsState(initial = true)
+    val strengthValue by app.prefs.enhanceStrengthFlow.collectAsState(initial = "balanced")
+    val prefix by app.prefs.recordingPrefixFlow.collectAsState(initial = PreferencesManager.DEFAULT_PREFIX)
+    val namePattern by app.prefs.recordingNamePatternFlow.collectAsState(initial = PreferencesManager.DEFAULT_NAME_PATTERN)
+    val format by app.prefs.recordingFormatFlow.collectAsState(initial = RecordingFormat.DEFAULT)
+    val stereoRecording by app.prefs.stereoRecordingFlow.collectAsState(initial = false)
+    val microphoneInputId by app.prefs.microphoneInputIdFlow.collectAsState(
+        initial = MicrophoneInput.DEFAULT_ID
+    )
+    val locationTagging by app.prefs.locationTaggingFlow.collectAsState(initial = false)
+    val context = LocalContext.current
+
+    var supportedFormats by remember {
+        mutableStateOf(listOf(RecordingFormat.M4A_AAC, RecordingFormat.WAV_PCM))
+    }
+
+    val capabilityProber = remember(context) {
+        RecordingCapabilityProber(context.applicationContext)
+    }
+    var discoveredInputs by remember { mutableStateOf(listOf(MicrophoneInput.DEFAULT)) }
+    var bluetoothGranted by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.BLUETOOTH_CONNECT
+                ) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var pendingInputId by remember { mutableStateOf<String?>(null) }
+    var fineLocationGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_FINE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var pendingLocationEnable by remember { mutableStateOf(false) }
+
+    LaunchedEffect(capabilityProber, bluetoothGranted) {
+        discoveredInputs = runCatching { capabilityProber.availableInputs() }
+            .getOrDefault(listOf(MicrophoneInput.DEFAULT))
+        val snapshot = runCatching { capabilityProber.probe() }.getOrNull()
+        val available = snapshot?.let(RecordingCapabilities::supportedFormats).orEmpty()
+        // Keep a saved but unavailable format visible so the picker never
+        // pretends the take will use a different format.
+        supportedFormats = RecordingFormat.entries.filter { it == format || it in available }
+    }
+
+    fun saveInput(input: MicrophoneInput) {
+        scope.launch {
+            app.prefs.setMicrophoneInputId(input.id)
+            showMessage("Microphone: ${input.displayName}")
+        }
+    }
+
+    val bluetoothPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { granted ->
+            bluetoothGranted = granted
+            val pending = pendingInputId
+            pendingInputId = null
+            if (granted) {
+                if (pending != null) {
+                    saveInput(MicrophoneInput.fromStoredId(pending))
+                }
+            } else {
+                scope.launch {
+                    showMessage("Bluetooth permission is required to use that microphone")
+                }
+            }
+        }
+    )
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { granted ->
+            fineLocationGranted = granted
+            if (granted && pendingLocationEnable) {
+                pendingLocationEnable = false
+                scope.launch {
+                    app.prefs.setLocationTaggingEnabled(true)
+                    showMessage("Location tagging on")
+                }
+            } else if (!granted) {
+                pendingLocationEnable = false
+                scope.launch {
+                    showMessage("Location permission is required for location tagging")
+                }
+            }
+        }
+    )
+
+    val savedInput = MicrophoneInput.fromStoredId(microphoneInputId)
+    val inputOptions = (listOf(MicrophoneInput.DEFAULT, savedInput) + discoveredInputs)
+        .distinctBy { it.id }
+    val selectedInput = inputOptions
+        .firstOrNull { it.id.equals(microphoneInputId, ignoreCase = true) }
+        ?: MicrophoneInput.DEFAULT
+
+    SettingSection(
+        tiles = listOf(
+            SettingTile.DialogOptionTile(
+                leading = { SettingsTileIcon(R.drawable.graphic_eq_24px) },
+                title = "Recording quality",
+                description = quality.label,
+                options = RecordingQuality.entries.map { it.label },
+                selectedOption = quality.label,
+                onOptionSelected = { label ->
+                    val selected = RecordingQuality.entries.firstOrNull { it.label == label }
+                        ?: RecordingQuality.HIGH
+                    scope.launch {
+                        app.prefs.setQuality(selected)
+                        showMessage("Recording quality: ${selected.label}")
+                    }
+                }
+            ),
+            SettingTile.SwitchTile(
+                leading = { SettingsTileIcon(R.drawable.graphic_eq_24px) },
+                title = "Noise reduction",
+                description = "Reduce background noise while recording",
+                checked = noiseReduction,
+                onCheckedChange = { enabled ->
+                    scope.launch {
+                        app.prefs.setNoiseReduction(enabled)
+                        showMessage(if (enabled) "Noise reduction enabled" else "Noise reduction disabled")
+                    }
+                }
+            ),
+            SettingTile.SwitchTile(
+                leading = { SettingsTileIcon(R.drawable.graphic_eq_24px) },
+                title = "Keep original recording",
+                description = "Save unprocessed copy alongside enhanced audio",
+                checked = keepOriginal,
+                onCheckedChange = { enabled ->
+                    scope.launch {
+                        app.prefs.setKeepOriginal(enabled)
+                        showMessage(if (enabled) "Original will be kept" else "Original won't be kept")
+                    }
+                }
+            ),
+            SettingTile.DialogOptionTile(
+                leading = { SettingsTileIcon(R.drawable.graphic_eq_24px) },
+                title = "Enhancement strength",
+                description = when (strengthValue) {
+                    "light" -> "Light"
+                    "strong" -> "Strong"
+                    else -> "Balanced"
+                },
+                options = listOf("Light", "Balanced", "Strong"),
+                selectedOption = when (strengthValue) {
+                    "light" -> "Light"
+                    "strong" -> "Strong"
+                    else -> "Balanced"
+                },
+                onOptionSelected = { label ->
+                    val value = when (label) {
+                        "Light" -> "light"
+                        "Strong" -> "strong"
+                        else -> "balanced"
+                    }
+                    scope.launch {
+                        app.prefs.setEnhanceStrength(value)
+                        showMessage("Enhancement strength: $label")
+                    }
+                }
+            ),
+            SettingTile.DialogTextFieldTile(
+                leading = { SettingsTileIcon(R.drawable.notes_24px) },
+                title = "Recording name prefix",
+                description = "Used by {prefix} in the file naming pattern",
+                placeholderTextField = PreferencesManager.DEFAULT_PREFIX,
+                placeholder = prefix.ifBlank { PreferencesManager.DEFAULT_PREFIX },
+                initialText = prefix,
+                onTextSubmitted = { newPrefix ->
+                    scope.launch {
+                        app.prefs.setRecordingPrefix(newPrefix.ifBlank { PreferencesManager.DEFAULT_PREFIX })
+                    }
+                }
+            ),
+            SettingTile.DialogTextFieldTile(
+                leading = { SettingsTileIcon(R.drawable.notes_24px) },
+                title = "File naming pattern",
+                description = namePattern.ifBlank { PreferencesManager.DEFAULT_NAME_PATTERN },
+                placeholderTextField = PreferencesManager.DEFAULT_NAME_PATTERN,
+                placeholder = PreferencesManager.DEFAULT_NAME_PATTERN,
+                initialText = namePattern,
+                dialogSupportingText = "Use variables to name new recordings. Available: {date}, {time}, {datetime}, {year}, {month}, {day}, {weekday}, {timestamp}, {prefix}, {counter}, {custom_name}. Example: {date}_{time}_{custom_name}",
+                onTextSubmitted = { newPattern ->
+                    scope.launch {
+                        app.prefs.setRecordingNamePattern(
+                            newPattern.ifBlank { PreferencesManager.DEFAULT_NAME_PATTERN }
+                        )
+                        showMessage("File naming pattern updated")
+                    }
+                }
+            )
+        )
+    )
+
+    SettingSection(
+        title = "Capture",
+        tiles = listOf(
+            SettingTile.DialogOptionTile(
+                leading = { SettingsTileIcon(R.drawable.graphic_eq_24px) },
+                title = "Recording format",
+                description = format.description,
+                options = supportedFormats.map { it.label },
+                selectedOption = supportedFormats.firstOrNull { it == format }?.label,
+                onOptionSelected = { label ->
+                    val selected = supportedFormats.firstOrNull { it.label == label }
+                        ?: RecordingFormat.DEFAULT
+                    scope.launch {
+                        app.prefs.setRecordingFormat(selected)
+                        showMessage("Recording format: ${selected.label}")
+                    }
+                }
+            ),
+            SettingTile.SwitchTile(
+                leading = { SettingsTileIcon(R.drawable.graphic_eq_24px) },
+                title = "Stereo recording",
+                description = "Record two channels when the microphone supports them",
+                checked = stereoRecording,
+                onCheckedChange = { enabled ->
+                    scope.launch {
+                        app.prefs.setStereoRecording(enabled)
+                        showMessage(if (enabled) "Stereo requested" else "Mono recording")
+                    }
+                }
+            ),
+            SettingTile.DialogOptionTile(
+                leading = { SettingsTileIcon(R.drawable.fiber_manual_record_24px) },
+                title = "Microphone",
+                description = "Used for new recordings \u00B7 ${selectedInput.displayName}",
+                options = inputOptions.map { it.id },
+                selectedOption = selectedInput.id,
+                optionLabel = { id ->
+                    inputOptions.firstOrNull { it.id == id }?.displayName ?: id
+                },
+                onOptionSelected = { id ->
+                    val selected = inputOptions.firstOrNull { it.id == id }
+                        ?: MicrophoneInput.DEFAULT
+                    if (selected.kind == MicrophoneInputKind.BLUETOOTH && !bluetoothGranted) {
+                        pendingInputId = selected.id
+                        bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                    } else {
+                        saveInput(selected)
+                    }
+                }
+            ),
+            SettingTile.SwitchTile(
+                leading = { SettingsTileIcon(R.drawable.privacy_tip_24px) },
+                title = "Location tagging",
+                description = if (locationTagging) {
+                    "Attach a one-shot coordinate to new recordings"
+                } else {
+                    "Off \u00B7 Coordinates are never attached to recordings"
+                },
+                checked = locationTagging,
+                onCheckedChange = { enabled ->
+                    if (enabled && !fineLocationGranted) {
+                        pendingLocationEnable = true
+                        locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                    } else {
+                        scope.launch {
+                            app.prefs.setLocationTaggingEnabled(enabled)
+                            showMessage(
+                                if (enabled) "Location tagging on" else "Location tagging off"
+                            )
+                        }
+                    }
+                }
+            )
+        )
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ReliabilitySettingsSection(
+    app: RecordMasterApp,
+    scope: CoroutineScope,
+    showMessage: suspend (String) -> Unit
+) {
+    val interval by app.prefs.autoSaveIntervalFlow.collectAsState(
+        initial = AutoSaveInterval.Default
+    )
+
+    SettingSection(
+        title = "Crash protection",
+        tiles = listOf(
+            SettingTile.DialogOptionTile(
+                leading = { SettingsTileIcon(R.drawable.refresh_24px) },
+                title = "Auto-save interval",
+                description = interval.description,
+                options = AutoSaveInterval.entries.map { it.label },
+                selectedOption = interval.label,
+                onOptionSelected = { label ->
+                    val selected = AutoSaveInterval.entries.firstOrNull { it.label == label }
+                        ?: AutoSaveInterval.Default
+                    scope.launch {
+                        app.prefs.setAutoSaveInterval(selected)
+                        showMessage(
+                            if (selected.isEnabled) "Auto-save: ${selected.label}"
+                            else "Auto-save disabled"
+                        )
+                    }
+                }
+            ),
+            SettingTile.TextTile(
+                leading = { SettingsTileIcon(R.drawable.info_24px) },
+                title = "About auto-backup",
+                description = "An active recording is checkpointed to a temporary folder at this interval, so an unexpected close can't lose the whole take. Applies to recordings started after the change."
+            )
+        )
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun AutomationSettingsSection(
+    app: RecordMasterApp,
+    scope: CoroutineScope,
+    showMessage: suspend (String) -> Unit
+) {
+    val context = LocalContext.current
+    var enabled by remember { mutableStateOf(app.automationTriggersEnabled) }
+
+    SettingSection(
+        tiles = listOf(
+            SettingTile.SwitchTile(
+                leading = { SettingsTileIcon(R.drawable.fiber_manual_record_24px) },
+                title = "Allow automation triggers",
+                description = "Let Key Mapper, Tasker and launcher shortcuts start and stop recordings",
+                checked = enabled,
+                onCheckedChange = { checked ->
+                    enabled = checked
+                    PreferencesHelper.setBool(AutomationTriggers.PREF_KEY, checked)
+                    AutomationTriggers.setEnabled(context, checked)
+                    scope.launch {
+                        showMessage(
+                            if (checked) "Automation triggers enabled"
+                            else "Automation triggers disabled"
+                        )
+                    }
+                }
+            )
+        )
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun StorageSettingsSection(
+    app: RecordMasterApp,
+    scope: CoroutineScope,
+    showMessage: suspend (String) -> Unit
+) {
+    val context = LocalContext.current
+    val volumes = remember { StorageVolumes.list(context) }
+    val currentVolume by app.prefs.recordingsVolumeFlow.collectAsState(initial = StorageVolumes.ID_DEFAULT)
+    val folderUri by app.prefs.recordingsFolderUriFlow.collectAsState(initial = "")
+
+    val folderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                context.contentResolver.takePersistableUriPermission(uri, flags)
+            } catch (_: Exception) {
+            }
+            val uriString = uri.toString()
+            val resolved = StorageVolumes.resolveTreeUriToDir(context, uriString)
+            scope.launch {
+                if (resolved != null) {
+                    app.prefs.setRecordingsFolderUri(uriString)
+                    app.recordingsFolderUri = uriString
+                    app.syncStorage()
+                    showMessage("Save folder: ${resolved.absolutePath}")
+                } else {
+                    showMessage("Couldn't use this folder. Choose a folder in phone storage.")
+                }
+            }
+        }
+    }
+
+    val presetLabel = volumes.firstOrNull { it.id == currentVolume }?.label
+        ?: "Phone storage (Recorder)"
+    val customLabel = if (folderUri.isBlank()) {
+        "Pick a specific folder for recordings"
+    } else {
+        StorageVolumes.folderDisplayName(context, folderUri)
+    }
+
+    SettingSection(
+        tiles = buildList {
+            add(
+                SettingTile.DialogOptionTile(
+                    leading = { SettingsTileIcon(R.drawable.storage_24px) },
+                    title = "Save location",
+                    description = if (folderUri.isBlank()) presetLabel else "Using selected folder",
+                    options = volumes.map { it.label },
+                    selectedOption = presetLabel,
+                    onOptionSelected = { label ->
+                        val volume = volumes.firstOrNull { it.label == label } ?: return@DialogOptionTile
+                        scope.launch {
+                            app.prefs.setRecordingsFolderUri("")
+                            app.prefs.setRecordingsVolume(volume.id)
+                            app.recordingsFolderUri = ""
+                            app.storageVolumeId = volume.id
+                            app.syncStorage()
+                            showMessage("Save location: ${volume.label}")
+                        }
+                    }
+                )
+            )
+            add(
+                SettingTile.ActionTile(
+                    leading = { SettingsTileIcon(R.drawable.folder_24px) },
+                    title = "Choose exact folder",
+                    description = customLabel,
+                    onClick = { folderLauncher.launch(null) }
+                )
+            )
+            if (folderUri.isNotBlank()) {
+                add(
+                    SettingTile.ActionTile(
+                        leading = { SettingsTileIcon(R.drawable.storage_24px) },
+                        title = "Use default Recorder folder",
+                        description = "Save to phone storage in a Recorder folder",
+                        onClick = {
+                            scope.launch {
+                                app.prefs.setRecordingsFolderUri("")
+                                app.prefs.setRecordingsVolume(StorageVolumes.ID_DEFAULT)
+                                app.recordingsFolderUri = ""
+                                app.storageVolumeId = StorageVolumes.ID_DEFAULT
+                                app.syncStorage()
+                                showMessage("Using default Recorder folder")
+                            }
+                        }
+                    )
+                )
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun PlaybackSettingsSection(
+    app: RecordMasterApp,
+    playback: PlaybackController,
+    scope: CoroutineScope,
+    showMessage: suspend (String) -> Unit
+) {
+    val speed by app.prefs.playbackSpeedFlow.collectAsState(initial = 1f)
+    val label = playbackSpeedLabel(speed)
+
+    SettingSection(
+        tiles = listOf(
+            SettingTile.DialogOptionTile(
+                leading = { SettingsTileIcon(R.drawable.play_arrow_24px) },
+                title = "Default speed",
+                description = label,
+                options = listOf("0.5x", "0.75x", "1x", "1.25x", "1.5x", "1.75x", "2x"),
+                selectedOption = playbackSpeedLabel(speed),
+                onOptionSelected = { value ->
+                    val parsed = value.removeSuffix("x").toFloatOrNull() ?: 1f
+                    scope.launch {
+                        playback.setSpeed(parsed)
+                        app.prefs.setPlaybackSpeed(parsed)
+                        showMessage("Playback speed: $value")
+                    }
+                }
+            )
+        )
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun SpeechSettingsSection(
+    app: RecordMasterApp,
+    scope: CoroutineScope,
+    showMessage: suspend (String) -> Unit,
+    onOpenModels: () -> Unit
+) {
+    val languageTag by app.prefs.sttLanguageFlow.collectAsState(initial = "")
+    val selectedModel by app.speechModels.selectedModel.collectAsState(initial = null)
+    val modelDescription = run {
+        val model = selectedModel ?: SpeechModelCatalog.DEFAULT
+        buildString {
+            append(model.displayName)
+            append(" \u00B7 ")
+            append(formatBytes(model.sizeBytes))
+            if (!app.transcription.modelManager.isInstalled(model)) append(" \u00B7 not downloaded")
+        }
+    }
+    val whisperLanguages = WhisperLanguages
+    val selected = whisperLanguages.firstOrNull { it.first == languageTag } ?: whisperLanguages.first()
+
+    SettingSection(
+        tiles = listOf(
+            SettingTile.TextTile(
+                leading = { SettingsTileIcon(R.drawable.notes_24px) },
+                title = "Engine",
+                description = "Whisper \u00B7 fully offline (on-device)"
+            ),
+            SettingTile.DialogOptionTile(
+                leading = { SettingsTileIcon(R.drawable.graphic_eq_24px) },
+                title = "Transcription language",
+                description = selected.second,
+                options = whisperLanguages.map { it.second },
+                selectedOption = selected.second,
+                onOptionSelected = { label ->
+                    val lang = whisperLanguages.firstOrNull { it.second == label } ?: whisperLanguages.first()
+                    scope.launch {
+                        app.prefs.setSttLanguage(lang.first)
+                        showMessage(
+                            if (lang.first.isEmpty()) "Language: Auto-detect"
+                            else "Language: ${lang.second}"
+                        )
+                    }
+                }
+            ),
+            SettingTile.NavigationTile(
+                leading = { SettingsTileIcon(R.drawable.notes_24px) },
+                title = "Speech model",
+                description = modelDescription,
+                onClick = onOpenModels
+            )
+        )
+    )
+}

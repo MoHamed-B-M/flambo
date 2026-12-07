@@ -16,6 +16,14 @@ class ShortcutHandlerActivity : Activity() {
         super.onCreate(savedInstanceState)
         val app = application as RecordMasterApp
         if (!app.automationTriggersEnabled) {
+            runCatching {
+                startActivity(
+                    android.content.Intent(this, com.pranshulgg.recordmaster.MainActivity::class.java).apply {
+                        action = com.pranshulgg.recordmaster.MainActivity.ACTION_AUTOMATION_DISABLED_TIP
+                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    }
+                )
+            }
             finishAndRemoveTask()
             return
         }

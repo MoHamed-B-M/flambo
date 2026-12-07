@@ -466,14 +466,27 @@ class RecordingController(
     /**
      * Time-based auto-save: swap to a fresh chunk without pausing the take.
      * [AudioChunkMerger] later concatenates the encoded samples by timestamp,
-     * so no silence is inserted at the boundary — the saved file is seamless.
+     * so no silence is inserted at the boundary - the saved file is seamless.
+     *
+     * Blocking: stops/starts MediaRecorder or AudioRecord and touches files.
+     * Must not run on the main thread.
      */
-    private fun rotateChunk(): Boolean {
+    private fun rotateChunkBlocking(): Boolean {
         closeCurrentChunk()
         if (!startNewChunk()) {
-            // Never keep "recording" with no output file — that silently drops
+            // Never keep "recording" with no output file - that silently drops
             // audio. Surface it as a paused take the user can stop or resume.
-            pause(PauseReason.INTERRUPTION)
+            val current = _state.value
+            if (current.isRecording && !current.isPaused) {
+                amplitudeJob?.cancel()
+                chunkRotationJob?.cancel()
+                _state.value = current.copy(
+                    isPaused = true,
+                    pauseReason = PauseReason.INTERRUPTION,
+                    elapsedMs = totalRecordedMs,
+                    currentFile = chunks.lastOrNull()?.file
+                )
+            }
             return false
         }
         _state.value = _state.value.copy(currentFile = currentChunkFile)
@@ -493,6 +506,10 @@ class RecordingController(
             // don't let the stale read clobber the newer take's interval.
             if (!coroutineContext.isActive) return@launch
             activeChunkIntervalMs = interval.minutes * 60_000L
+            // 0 means auto-save is disabled (default). Running the loop would
+            // delay(0) and rotate forever on the main dispatcher, starving the
+            // timer ticker and causing an ANR.
+            if (activeChunkIntervalMs <= 0L) return@launch
             runChunkRotationLoop()
         }
     }
@@ -508,7 +525,11 @@ class RecordingController(
         while (coroutineContext.isActive) {
             delay(activeChunkIntervalMs)
             val current = _state.value
-            if (current.isRecording && !current.isPaused) rotateChunk()
+            if (!current.isRecording) return
+            if (current.isPaused) continue
+            // MediaRecorder.stop()/start() are blocking binder calls; never run on Main.
+            val ok = withContext(Dispatchers.IO) { rotateChunkBlocking() }
+            if (!ok) return
         }
     }
 

@@ -441,8 +441,12 @@ jobs:
           > lower one. Back up anything you want to keep via Share before uninstalling.
 
           EOF
-          if [[ -f changelogs.md ]]; then
-            # changelogs.md holds exactly one section: the version being released.
+          if [[ -f RELEASE_NOTES.md ]]; then
+            # RELEASE_NOTES.md holds the release notes for the version being released.
+            cat RELEASE_NOTES.md >> release_notes.md
+            echo "" >> release_notes.md
+          elif [[ -f changelogs.md ]]; then
+            # Fallback for older branches.
             cat changelogs.md >> release_notes.md
             echo "" >> release_notes.md
           fi

@@ -145,13 +145,11 @@
 - `2e174a5` ci: retrigger 2.0 build
 - `eb7e022` ci: trigger 2.0 build
 - `721927b` ci: trigger build for phase 3 verification
+
 ### Community
 
 We are excited to share that **Flambo** was recently featured by **@git.mate** on Instagram. A sincere thank you to **@git.mate** for the mention and support.
 
 * **Watch the Instagram Reel:** [https://www.instagram.com/reel/DgoV89cix5E/](https://www.instagram.com/reel/DgoV89cix5E/)
-
-<video src="screenshots/flambov.mp4" controls width="720"></video>
-
-[flambov.mp4](screenshots/flambov.mp4)
+* **Watch the Flambo video:** [screenshots/flambov.mp4](https://github.com/MoHamed-B-M/flambo/blob/2.0/screenshots/flambov.mp4)
 

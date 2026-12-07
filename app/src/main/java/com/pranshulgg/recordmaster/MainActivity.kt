@@ -223,20 +223,23 @@ class MainActivity : ComponentActivity() {
                 // the reduced-motion scheme when "Remove animations" is on.
                 val motionScheme = MaterialTheme.motionScheme
 
+                val resolvedStartDestination = startDestination ?: return@RecordMasterTheme
+
                 // A shortcut (launcher long-press, Key Mapper, Tasker) must land
                 // on the recorder page, otherwise the take is only visible in
-                // the notification. Runs after the graph is set.
-                LaunchedEffect(pendingRoute) {
+                // the notification. Wait for the graph/start destination, then
+                // navigate once and clear the pending request.
+                LaunchedEffect(pendingRoute, resolvedStartDestination) {
                     val route = pendingRoute ?: return@LaunchedEffect
-                    pendingRoute = null
                     runCatching {
                         navController.navigate(route) {
                             launchSingleTop = true
                             popUpTo(ROUTE_HOME) { inclusive = false }
                         }
+                    }.onSuccess {
+                        pendingRoute = null
                     }
                 }
-                val resolvedStartDestination = startDestination ?: return@RecordMasterTheme
                 NavHost(
                     modifier = Modifier.background(MaterialTheme.colorScheme.surface),
                     navController = navController, startDestination = resolvedStartDestination,
@@ -474,7 +477,22 @@ class MainActivity : ComponentActivity() {
         setIntent(target)
         if (!app.automationTriggersEnabled) return
 
-        pendingRoute = ROUTE_RECORD
+        val isRecordingNow = app.recorder.state.value.isRecording
+        // Open recorder UI only for actions that should show/enter recording UI.
+        // Discrete STOP is background-friendly and must not force-open recorder page.
+        // Toggle actions open recorder only when they will start (not when stopping).
+        val opensRecorder = when (action) {
+            RecordingShortcut.ACTION_RECORD -> true
+            RecordingShortcut.ACTION_START_RECORDING -> !isRecordingNow
+            RecordingShortcut.ACTION_TOGGLE_RECORD_STOP -> !isRecordingNow
+            RecordingShortcut.ACTION_PAUSE_RECORDING,
+            RecordingShortcut.ACTION_PAUSE,
+            RecordingShortcut.ACTION_TOGGLE_RECORD_PAUSE -> true
+            RecordingShortcut.ACTION_STOP -> false
+            else -> false
+        }
+        if (opensRecorder) pendingRoute = ROUTE_RECORD
+
         val interactive = isScreenInteractive()
         lifecycleScope.launch {
             when (action) {
@@ -484,16 +502,29 @@ class MainActivity : ComponentActivity() {
                 RecordingShortcut.ACTION_PAUSE -> pauseOnlyFromExternal()
                 RecordingShortcut.ACTION_STOP -> stopFromExternal()
                 RecordingShortcut.ACTION_TOGGLE_RECORD_PAUSE -> toggleRecordPauseFromExternal()
-                RecordingShortcut.ACTION_TOGGLE_RECORD_STOP -> startFromExternal()
+                RecordingShortcut.ACTION_TOGGLE_RECORD_STOP -> toggleRecordStopFromExternal()
             }
         }
-        if (!interactive) moveTaskToBack(true)
+        // Only move to back for true background actions (e.g. stop when screen is off).
+        // Record/start actions should remain visible so the user lands on recorder page.
+        if (!interactive && !opensRecorder) moveTaskToBack(true)
     }
 
     // Explicit Record: no-op if already recording (vs. startFromExternal's toggle-to-stop).
     private suspend fun recordOnlyFromExternal() {
         if (app.recorder.state.value.isRecording) return
-        startFromExternal()
+        startFromExternal(startOnly = true)
+    }
+
+    // Explicit toggle for Record/Stop shortcuts.
+    private suspend fun toggleRecordStopFromExternal() {
+        val recorder = app.recorder
+        if (recorder.state.value.isRecording) {
+            recorder.stop()
+            RecordingShortcut.refresh(this, false, false)
+            return
+        }
+        startFromExternal(startOnly = true)
     }
 
     private suspend fun pauseOnlyFromExternal() {
@@ -517,9 +548,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun startFromExternal() {
+    /**
+     * @param startOnly when true, do not toggle-stop an active recording. Used by
+     * explicit "Record" actions; toggle actions pass false.
+     */
+    private suspend fun startFromExternal(startOnly: Boolean = false) {
         val recorder = app.recorder
         if (recorder.state.value.isRecording) {
+            if (startOnly) return
             recorder.stop()
             RecordingShortcut.refresh(this, false, false)
             return

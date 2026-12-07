@@ -24,7 +24,17 @@ class RecordingReceiver : BroadcastReceiver() {
         if (action != ACTION_TOGGLE && action != ACTION_START && action != ACTION_STOP) return
 
         val app = context.applicationContext as? RecordMasterApp ?: return
-        if (!app.automationTriggersEnabled) return
+        if (!app.automationTriggersEnabled) {
+            runCatching {
+                context.startActivity(
+                    Intent(context, com.pranshulgg.recordmaster.MainActivity::class.java).apply {
+                        action = com.pranshulgg.recordmaster.MainActivity.ACTION_AUTOMATION_DISABLED_TIP
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    }
+                )
+            }
+            return
+        }
 
         val pending = goAsync()
         app.appScope.launch {

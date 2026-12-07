@@ -107,6 +107,8 @@ class MainActivity : ComponentActivity() {
      * consumed by [LaunchedEffect] once the graph is ready.
      */
     private var pendingRoute by mutableStateOf<String?>(null)
+    /** Show a tip when a shortcut/keymapper action was blocked by automation setting. */
+    private var pendingAutomationDisabledTip by mutableStateOf(false)
 
     @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -167,6 +169,24 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(Unit) {
                 SnackbarManager.init(snackbarHostState, scope)
+            }
+
+            LaunchedEffect(pendingAutomationDisabledTip, startDestination) {
+                if (!pendingAutomationDisabledTip) return@LaunchedEffect
+                if (startDestination == null) return@LaunchedEffect
+                pendingAutomationDisabledTip = false
+                SnackbarManager.showMessage(
+                    message = "Enable Automation triggers in Settings to use shortcuts/Key Mapper",
+                    actionLabel = "Settings",
+                    duration = androidx.compose.material3.SnackbarDuration.Long,
+                    onAction = {
+                        runCatching {
+                            navController.navigate("SettingsAutomation") {
+                                launchSingleTop = true
+                            }
+                        }
+                    }
+                )
             }
 
             var themeMode by remember {
@@ -464,6 +484,13 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        if (action == ACTION_AUTOMATION_DISABLED_TIP) {
+            target.action = null
+            setIntent(target)
+            pendingAutomationDisabledTip = true
+            return
+        }
+
         val known = setOf(
             RecordingShortcut.ACTION_START_RECORDING, RecordingShortcut.ACTION_PAUSE_RECORDING,
             RecordingShortcut.ACTION_RECORD, RecordingShortcut.ACTION_PAUSE,
@@ -475,7 +502,10 @@ class MainActivity : ComponentActivity() {
         // Clear first so a configuration change cannot replay the action.
         target.action = null
         setIntent(target)
-        if (!app.automationTriggersEnabled) return
+        if (!app.automationTriggersEnabled) {
+            pendingAutomationDisabledTip = true
+            return
+        }
 
         val isRecordingNow = app.recorder.state.value.isRecording
         // Open recorder UI only for actions that should show/enter recording UI.
@@ -592,6 +622,7 @@ class MainActivity : ComponentActivity() {
         /** Sent by the exported Open With trampoline. */
         const val ACTION_EDIT_AUDIO = "com.flambo.recorder.ACTION_EDIT_AUDIO"
         const val EXTRA_EDITOR_PATH = "com.flambo.recorder.EXTRA_EDITOR_PATH"
+        const val ACTION_AUTOMATION_DISABLED_TIP = "com.flambo.recorder.ACTION_AUTOMATION_DISABLED_TIP"
     }
 }
 

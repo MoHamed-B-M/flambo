@@ -1,0 +1,1142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#000000">
+  <meta name="description" content="Flambo 2.0 — a calm, expressive voice recorder for Android. Record, transcribe, and keep everything on your device.">
+  <title>Flambo — Voice recorder for Android</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,slnt,wdth,wght,GRAD,ROND@6..144,-10..0,25..151,1..1000,0..100,0..100&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      /* Tokens inspired by website/DESIGN(2).md (sosauce projects) */
+      --text-primary: #f5dce3;
+      --text-secondary: #dbc0c8;
+      --text-tertiary: #ffdad8;
+      --text-inverse: #1f0a12;
+      --surface-base: #000000;
+      --surface-muted: #fe65b0;
+      --surface-raised: #34262b;
+      --surface-strong: #403136;
+      --surface-stronger: #4d3d43;
+      --outline: #5a4a50;
+      --primary: #ffb1c8;
+      --primary-container: #8f4a5d;
+      --on-primary: #551d30;
+      --green: #b8f0c8;
+
+      --font: "Google Sans Flex", ui-rounded, "Google Sans", system-ui, -apple-system, sans-serif;
+      --fs-xs: 12px;
+      --fs-sm: 14px;
+      --fs-md: 16px;
+      --fs-lg: 20px;
+      --fs-xl: 28px;
+      --fs-2xl: 36px;
+      --fs-3xl: clamp(40px, 7vw, 84px);
+      --fs-hero: clamp(56px, 10vw, 136px);
+      --lh-tight: 1.05;
+      --lh-base: 1.6;
+
+      --s1: 2px; --s2: 4px; --s3: 6px; --s4: 8px; --s5: 12px; --s6: 16px;
+      --s7: 20px; --s8: 24px; --s9: 32px; --s10: 40px; --s11: 56px; --s12: 72px;
+
+      --r-xs: 24px;
+      --r-sm: 28px;
+      --r-md: 40px;
+      --r-lg: 56px;
+      --r-pill: 999px;
+
+      --shadow-1: 0 0 0 1px oklab(0.399535 0.0300296 -0.00386405 / 0.6);
+      --shadow-2: 0 0 0 1px oklab(0.399535 0.0300296 -0.00386405 / 0.6), 0 10px 24px -8px rgba(0,0,0,.45);
+      --ease-bounce: cubic-bezier(.2, 1.25, .4, 1);
+      --ease-smooth: cubic-bezier(.2, .8, .2, 1);
+      --dur-fast: 180ms;
+      --dur-med: 500ms;
+      --max: 1180px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: var(--font);
+      font-size: var(--fs-lg);
+      line-height: var(--lh-base);
+      color: var(--text-primary);
+      background: var(--surface-base);
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+    img, svg { display: block; }
+    a { color: inherit; text-decoration: none; }
+    p, h1, h2, h3, h4 { margin: 0; }
+    ul { margin: 0; padding: 0; list-style: none; }
+    button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+
+    .skip-link {
+      position: absolute; left: -9999px; top: auto; width: 1px; height: 1px; overflow: hidden;
+    }
+    .skip-link:focus-visible {
+      left: 16px; top: 16px; width: auto; height: auto; padding: 12px 20px;
+      background: var(--primary); color: var(--text-inverse); border-radius: var(--r-pill); z-index: 1000;
+      outline: 3px solid var(--text-primary); outline-offset: 3px;
+    }
+    :focus-visible {
+      outline: 3px solid var(--primary);
+      outline-offset: 3px;
+    }
+
+    .container { width: min(100% - 48px, var(--max)); margin-inline: auto; }
+    .eyebrow {
+      display: inline-flex; align-items: center; gap: 10px;
+      font-size: var(--fs-sm); font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+      color: var(--text-secondary);
+    }
+    .eyebrow .dot {
+      width: 8px; height: 8px; border-radius: 50%; background: var(--surface-muted);
+      box-shadow: 0 0 0 6px rgba(254,101,176,.12);
+    }
+    .section-label {
+      display: flex; align-items: center; gap: 16px; margin-bottom: 28px;
+    }
+    .section-label .line { flex: 1; height: 1px; background: linear-gradient(90deg, #5a4a50, transparent); }
+    .section-label .spark { width: 28px; height: 28px; color: var(--surface-muted); flex: 0 0 auto; }
+
+    /* NAV */
+    .site-header {
+      position: sticky; top: 0; z-index: 50;
+      padding: 14px 0;
+      background: rgba(0,0,0,.72);
+      backdrop-filter: blur(18px) saturate(120%);
+      -webkit-backdrop-filter: blur(18px) saturate(120%);
+      border-bottom: 1px solid rgba(90,74,80,.35);
+    }
+    .nav {
+      display: flex; align-items: center; justify-content: space-between; gap: 20px;
+      min-height: 56px;
+    }
+    .brand {
+      display: inline-flex; align-items: center; gap: 14px;
+      font-size: 22px; font-weight: 700; letter-spacing: -.01em;
+      border-radius: 16px;
+    }
+    .brand-mark {
+      width: 44px; height: 44px; border-radius: 14px; overflow: hidden;
+      background: #2a1a20; box-shadow: var(--shadow-1); flex: 0 0 auto;
+    }
+    .brand-mark img { width: 100%; height: 100%; object-fit: cover; }
+    .nav-links {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    }
+    .nav-links a {
+      padding: 10px 16px; border-radius: var(--r-pill);
+      font-size: var(--fs-sm); font-weight: 600; color: var(--text-secondary);
+      transition: background-color var(--dur-fast) var(--ease-smooth), color var(--dur-fast) var(--ease-smooth), transform var(--dur-fast) var(--ease-bounce);
+    }
+    .nav-links a:hover { background: var(--surface-raised); color: var(--text-primary); transform: translateY(-1px); }
+    .nav-links a:active { transform: translateY(0) scale(.98); }
+    .nav-cta {
+      display: inline-flex; align-items: center; gap: 10px;
+      padding: 12px 22px; border-radius: var(--r-pill);
+      background: var(--primary); color: var(--text-inverse);
+      font-size: var(--fs-sm); font-weight: 700;
+      box-shadow: 0 8px 24px -10px rgba(255,177,200,.55);
+      transition: transform var(--dur-fast) var(--ease-bounce), box-shadow var(--dur-fast) var(--ease-smooth), filter var(--dur-fast) var(--ease-smooth);
+      white-space: nowrap;
+    }
+    .nav-cta:hover { transform: translateY(-2px) scale(1.01); filter: brightness(1.04); box-shadow: 0 14px 30px -10px rgba(255,177,200,.6); }
+    .nav-cta:active { transform: translateY(0) scale(.98); }
+    .nav-cta .icon { width: 18px; height: 18px; }
+
+    /* BUTTONS */
+    .btn {
+      display: inline-flex; align-items: center; gap: 12px;
+      padding: 18px 28px; border-radius: var(--r-pill);
+      font-size: var(--fs-md); font-weight: 700; line-height: 1;
+      transition: transform var(--dur-fast) var(--ease-bounce), box-shadow var(--dur-fast) var(--ease-smooth), background-color var(--dur-fast) var(--ease-smooth), border-color var(--dur-fast) var(--ease-smooth), color var(--dur-fast) var(--ease-smooth);
+      border: 1px solid transparent;
+      min-height: 56px;
+      position: relative;
+    }
+    .btn:hover { transform: translateY(-2px); }
+    .btn:active { transform: translateY(0) scale(.985); }
+    .btn-primary {
+      background: var(--primary); color: #3f0f22;
+      box-shadow: 0 10px 28px -10px rgba(255,177,200,.5);
+    }
+    .btn-primary:hover { filter: brightness(1.04); box-shadow: 0 16px 34px -10px rgba(255,177,200,.58); }
+    .btn-tonal {
+      background: var(--surface-strong); color: var(--text-primary);
+      border-color: #5a4a50;
+    }
+    .btn-tonal:hover { background: #4d3d43; }
+    .btn-outline {
+      background: transparent; color: var(--text-primary);
+      border-color: #6a5960;
+    }
+    .btn-outline:hover { background: rgba(52,38,43,.7); border-color: #8a7680; }
+    .btn .icon { width: 20px; height: 20px; flex: 0 0 auto; }
+    .btn .icon-arrow { width: 20px; height: 20px; transition: transform var(--dur-fast) var(--ease-bounce); }
+    .btn:hover .icon-arrow { transform: translateX(4px); }
+
+    /* HERO */
+    .hero {
+      position: relative;
+      padding: 72px 0 32px;
+      overflow: clip;
+    }
+    .hero-bg {
+      position: absolute; inset: 0; pointer-events: none; z-index: 0;
+      background:
+        radial-gradient(ellipse 60% 50% at 75% 25%, rgba(143,74,93,.42), transparent 70%),
+        radial-gradient(ellipse 40% 40% at 15% 70%, rgba(254,101,176,.12), transparent 70%),
+        radial-gradient(ellipse 30% 30% at 60% 80%, rgba(64,49,54,.9), transparent 70%);
+    }
+    .hero-grid {
+      position: relative; z-index: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr);
+      gap: 32px;
+      align-items: end;
+    }
+    .hero-copy { padding: 24px 0 40px; max-width: 760px; }
+    .hero-badge {
+      display: inline-flex; align-items: center; gap: 10px;
+      padding: 10px 18px 10px 12px;
+      background: rgba(52,38,43,.85);
+      border: 1px solid #5a4a50;
+      border-radius: var(--r-pill);
+      font-size: var(--fs-sm); font-weight: 600; color: var(--text-secondary);
+      margin-bottom: 28px;
+      box-shadow: var(--shadow-1);
+      backdrop-filter: blur(8px);
+    }
+    .hero-badge .badge-icon {
+      width: 28px; height: 28px; background: var(--surface-muted); color: #2a0014;
+      border-radius: 50%; display: grid; place-items: center;
+    }
+    .hero-badge .badge-icon svg { width: 14px; height: 14px; }
+    .hero h1 {
+      font-size: var(--fs-hero);
+      line-height: .92;
+      letter-spacing: -.045em;
+      font-weight: 750;
+      margin-bottom: 28px;
+      text-wrap: balance;
+    }
+    .hero h1 .soft { color: #d7b7c4; font-weight: 650; }
+    .hero h1 .accent {
+      color: var(--primary);
+      position: relative;
+      display: inline-block;
+    }
+    .hero-lead {
+      font-size: clamp(18px, 2.2vw, 24px);
+      line-height: 1.65;
+      color: var(--text-secondary);
+      max-width: 640px;
+      margin-bottom: 36px;
+      text-wrap: pretty;
+    }
+    .hero-actions { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-bottom: 34px; }
+    .hero-meta {
+      display: flex; flex-wrap: wrap; gap: 10px 22px;
+      color: var(--text-secondary); font-size: var(--fs-sm); font-weight: 500;
+    }
+    .hero-meta span { display: inline-flex; align-items: center; gap: 10px; }
+    .hero-meta .mini { width: 16px; height: 16px; color: var(--surface-muted); flex: 0 0 auto; }
+
+    /* HERO VISUAL */
+    .hero-visual {
+      position: relative;
+      min-height: 620px;
+      display: flex; align-items: flex-end; justify-content: center;
+      padding-bottom: 10px;
+    }
+    .deco {
+      position: absolute; pointer-events: none; color: var(--surface-muted);
+      filter: drop-shadow(0 8px 24px rgba(254,101,176,.15));
+    }
+    .deco svg { width: 100%; height: 100%; }
+    .deco.star-a { width: clamp(140px, 18vw, 260px); top: -10px; right: -10px; color: #f48ab8; opacity: .95; transform: rotate(8deg); }
+    .deco.star-b { width: 96px; top: 80px; left: 0px; color: #ffd2df; opacity: .85; transform: rotate(-12deg); }
+    .deco.star-c { width: 54px; bottom: 120px; right: 10px; color: #ff8dc0; opacity: .9; }
+    .deco.heart-a { width: 72px; bottom: 60px; left: 10px; color: #fe65b0; opacity: .7; transform: rotate(-15deg); }
+    .deco.bow { width: 150px; top: 10px; left: 28%; color: #f5dce3; opacity: .18; transform: rotate(-8deg); }
+    .deco.ring {
+      width: 420px; height: 420px; right: -40px; top: 40px;
+      border: 1px solid rgba(254,101,176,.22); border-radius: 50%;
+      background: radial-gradient(circle at 30% 30%, rgba(254,101,176,.12), transparent 65%);
+    }
+    .deco.ring::before {
+      content: ""; position: absolute; inset: 52px; border-radius: 50%;
+      border: 1px solid rgba(245,220,227,.1);
+    }
+    .phone-mock {
+      position: relative; width: min(340px, 86vw); aspect-ratio: 10/20.8;
+      border-radius: 44px; padding: 10px;
+      background: linear-gradient(180deg, #5a4650, #2b2025 40%, #1d1619);
+      box-shadow: 0 30px 80px -20px rgba(0,0,0,.75), 0 0 0 1px rgba(255,255,255,.08), 0 0 0 1px rgba(254,101,176,.18);
+      transform: rotate(-2deg);
+      transition: transform var(--dur-med) var(--ease-smooth);
+    }
+    .phone-mock:hover { transform: rotate(0deg) translateY(-6px); }
+    .phone-screen {
+      width: 100%; height: 100%; border-radius: 34px; overflow: hidden;
+      background: #1a1417; position: relative;
+    }
+    .phone-screen img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+    .phone-notch {
+      position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+      width: 34%; height: 28px; background: #111; border-radius: 20px; z-index: 2;
+    }
+    .float-card {
+      position: absolute; z-index: 3;
+      background: rgba(52,38,43,.88);
+      border: 1px solid #5f4f56;
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      box-shadow: var(--shadow-2);
+      border-radius: 24px;
+      padding: 14px 18px;
+      display: flex; align-items: center; gap: 14px;
+      color: var(--text-primary);
+    }
+    .float-card .fc-icon {
+      width: 42px; height: 42px; border-radius: 14px;
+      background: rgba(254,101,176,.16); color: var(--primary);
+      display: grid; place-items: center; flex: 0 0 auto;
+    }
+    .float-card .fc-icon svg { width: 20px; height: 20px; }
+    .float-card .fc-label { font-size: 12px; color: var(--text-secondary); font-weight: 500; display: block; }
+    .float-card .fc-value { font-size: 15px; font-weight: 700; display: block; line-height: 1.25; }
+    .float-card.rec { left: -10px; top: 140px; }
+    .float-card.priv { right: -10px; bottom: 120px; }
+    .pulse {
+      width: 10px; height: 10px; border-radius: 50%; background: #ff6a8a; margin-left: auto;
+      box-shadow: 0 0 0 0 rgba(255,106,138,.7);
+      animation: pulse 1.8s infinite;
+    }
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(255,106,138,.7); }
+      70% { box-shadow: 0 0 0 10px rgba(255,106,138,0); }
+      100% { box-shadow: 0 0 0 0 rgba(255,106,138,0); }
+    }
+    /* STRIP */
+    .strip {
+      padding: 28px 0 10px;
+      position: relative; z-index: 2;
+    }
+    .strip-inner {
+      display: flex; flex-wrap: wrap; gap: 12px 14px;
+      align-items: center;
+    }
+    .pill {
+      display: inline-flex; align-items: center; gap: 10px;
+      padding: 12px 18px;
+      background: rgba(52,38,43,.7);
+      border: 1px solid #4a3e44;
+      border-radius: var(--r-pill);
+      font-size: var(--fs-sm); font-weight: 600; color: var(--text-secondary);
+    }
+    .pill svg { width: 16px; height: 16px; color: var(--primary); flex: 0 0 auto; }
+
+    /* SECTIONS */
+    section { padding: 88px 0; }
+    .section-head {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, .9fr);
+      gap: 24px 40px;
+      align-items: end;
+      margin-bottom: 40px;
+    }
+    .section-head h2 {
+      font-size: var(--fs-3xl);
+      line-height: 1.0;
+      letter-spacing: -.035em;
+      font-weight: 750;
+      text-wrap: balance;
+    }
+    .section-head h2 .accent { color: var(--primary); }
+    .section-head p {
+      color: var(--text-secondary);
+      font-size: 18px;
+      line-height: 1.75;
+      max-width: 580px;
+      text-wrap: pretty;
+    }
+
+    /* FEATURE GRID */
+    .features { padding-top: 56px; }
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 20px;
+    }
+    .card {
+      background: var(--surface-raised);
+      border: 1px solid #4f4248;
+      border-radius: var(--r-md);
+      padding: 28px;
+      box-shadow: var(--shadow-1);
+      transition: transform var(--dur-fast) var(--ease-bounce), background-color var(--dur-fast) var(--ease-smooth), border-color var(--dur-fast) var(--ease-smooth);
+      min-width: 0;
+    }
+    .card:hover { transform: translateY(-3px); background: #3a2b31; border-color: #6a5960; }
+    .feature-card { grid-column: span 4; display: flex; flex-direction: column; gap: 18px; min-height: 240px; }
+    .feature-card.wide { grid-column: span 6; min-height: 220px; }
+    .card-icon {
+      width: 56px; height: 56px; border-radius: 18px;
+      display: grid; place-items: center;
+      background: rgba(254,101,176,.12);
+      color: var(--primary);
+      border: 1px solid rgba(254,101,176,.18);
+    }
+    .card-icon svg { width: 26px; height: 26px; }
+    .card-icon.alt { background: rgba(255,210,223,.1); color: #ffd2df; border-color: rgba(255,210,223,.16); }
+    .card h3 {
+      font-size: 24px; line-height: 1.2; letter-spacing: -.01em; font-weight: 700;
+    }
+    .card p {
+      color: var(--text-secondary); font-size: 16px; line-height: 1.75;
+    }
+    .card .card-meta {
+      margin-top: auto; padding-top: 8px;
+      font-size: 13px; font-weight: 600; color: #d9b8c6;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .card .card-meta svg { width: 14px; height: 14px; color: var(--surface-muted); }
+
+    /* SHOWCASE */
+    .showcase {
+      padding-top: 40px;
+      overflow: clip;
+    }
+    .showcase-wrap {
+      background: linear-gradient(180deg, #1a1316 0%, #120e10 100%);
+      border: 1px solid #3f3539;
+      border-radius: 48px;
+      padding: 48px 32px 0;
+      position: relative;
+      overflow: hidden;
+    }
+    .showcase-wrap::before {
+      content: ""; position: absolute; width: 500px; height: 500px; right: -100px; top: -120px;
+      background: radial-gradient(circle, rgba(254,101,176,.2), transparent 68%);
+      pointer-events: none;
+    }
+    .showcase-head {
+      display: flex; justify-content: space-between; gap: 24px; align-items: end;
+      margin-bottom: 28px; padding: 0 8px;
+      position: relative; z-index: 1;
+    }
+    .showcase-head h2 {
+      font-size: clamp(34px, 5vw, 64px); line-height: 1.0; letter-spacing: -.035em; font-weight: 750;
+      max-width: 700px;
+    }
+    .showcase-head h2 .accent { color: var(--primary); }
+    .showcase-head p { color: var(--text-secondary); max-width: 420px; font-size: 17px; line-height: 1.75; }
+    .screens-row {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 22px;
+      align-items: end;
+      padding: 20px 8px 0;
+      position: relative; z-index: 1;
+    }
+    .screen-shot {
+      display: flex; flex-direction: column; gap: 16px; align-items: center;
+      min-width: 0;
+    }
+    .screen-shot .frame {
+      width: 100%;
+      aspect-ratio: 10/20.8;
+      border-radius: 36px;
+      padding: 8px;
+      background: linear-gradient(180deg, #5a4650, #251d20);
+      box-shadow: 0 20px 50px -16px rgba(0,0,0,.7), 0 0 0 1px rgba(255,255,255,.06);
+      transition: transform var(--dur-med) var(--ease-smooth);
+    }
+    .screen-shot:hover .frame { transform: translateY(-8px); }
+    .screen-shot:nth-child(2) { transform: translateY(-28px); }
+    .screen-shot:nth-child(3) { transform: translateY(-28px); }
+    .screen-shot .frame-inner {
+      width: 100%; height: 100%; border-radius: 28px; overflow: hidden; background: #1a1417;
+    }
+    .screen-shot img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+    .screen-shot figcaption {
+      font-size: 14px; font-weight: 600; color: var(--text-secondary);
+      padding-bottom: 28px;
+    }
+    .screen-shot:nth-child(2) figcaption,
+    .screen-shot:nth-child(3) figcaption { padding-bottom: 56px; }
+
+    /* PRIVACY / HIGHLIGHT */
+    .privacy {
+      padding-top: 48px;
+    }
+    .privacy-panel {
+      display: grid;
+      grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr);
+      gap: 28px;
+      align-items: stretch;
+    }
+    .privacy-visual {
+      background: linear-gradient(180deg, #3a2930 0%, #2b2025 100%);
+      border: 1px solid #5a4a50;
+      border-radius: 44px;
+      padding: 36px;
+      position: relative;
+      overflow: hidden;
+      min-height: 420px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+    }
+    .privacy-visual .big-star {
+      position: absolute; top: -20px; right: -10px;
+      width: min(320px, 60%); color: #f48ab8; opacity: .9;
+      transform: rotate(10deg);
+    }
+    .privacy-visual .big-star svg { width: 100%; height: 100%; }
+    .privacy-visual .small-heart {
+      position: absolute; left: 36px; top: 44px; width: 72px; color: #ffd2df; opacity: .7;
+    }
+    .privacy-visual .small-heart svg { width: 100%; height: 100%; }
+    .privacy-visual .shield {
+      width: 88px; height: 88px; border-radius: 28px;
+      background: rgba(0,0,0,.2); border: 1px solid rgba(245,220,227,.14);
+      display: grid; place-items: center; color: #ffdbe6;
+      margin-bottom: 28px; position: relative;
+    }
+    .privacy-visual .shield svg { width: 42px; height: 42px; }
+    .privacy-visual h3 {
+      font-size: clamp(32px, 4vw, 52px); line-height: 1.05; letter-spacing: -.03em;
+      font-weight: 750; margin-bottom: 14px; position: relative;
+    }
+    .privacy-visual p { color: #ecd5dd; font-size: 18px; line-height: 1.75; max-width: 420px; position: relative; }
+    .privacy-points {
+      display: grid; gap: 16px;
+    }
+    .point {
+      background: var(--surface-raised);
+      border: 1px solid #4f4248;
+      border-radius: 28px;
+      padding: 22px 24px;
+      display: flex; gap: 18px; align-items: flex-start;
+      box-shadow: var(--shadow-1);
+    }
+    .point-icon {
+      width: 48px; height: 48px; border-radius: 16px; flex: 0 0 auto;
+      background: rgba(255,177,200,.1); color: var(--primary);
+      display: grid; place-items: center;
+    }
+    .point-icon svg { width: 22px; height: 22px; }
+    .point h4 { font-size: 18px; font-weight: 700; margin-bottom: 6px; letter-spacing: -.01em; }
+    .point p { font-size: 15px; line-height: 1.7; color: var(--text-secondary); }
+    /* DETAILS / SPECS */
+    .details-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 20px;
+    }
+    .detail {
+      padding: 24px;
+      border-radius: 28px;
+      background: #171314;
+      border: 1px solid #3a3236;
+    }
+    .detail .k {
+      font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+      color: #d8b9c5; margin-bottom: 10px; display: block;
+    }
+    .detail .v {
+      font-size: 22px; font-weight: 700; line-height: 1.25; letter-spacing: -.01em;
+      margin-bottom: 8px;
+    }
+    .detail p { font-size: 14px; line-height: 1.7; color: var(--text-secondary); }
+
+    /* CTA / FOOTER */
+    .cta { padding-top: 32px; padding-bottom: 72px; }
+    .cta-panel {
+      background: linear-gradient(135deg, #3c2931 0%, #2c2025 55%, #1d1619 100%);
+      border: 1px solid #5a4a50;
+      border-radius: 48px;
+      padding: 44px;
+      display: grid;
+      grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr);
+      gap: 32px;
+      align-items: end;
+      position: relative;
+      overflow: hidden;
+      box-shadow: var(--shadow-2);
+    }
+    .cta-panel .deco-cta {
+      position: absolute; right: 28px; top: -10px; width: 220px; color: #f48ab8; opacity: .22;
+      transform: rotate(12deg); pointer-events: none;
+    }
+    .cta-panel .deco-cta svg { width: 100%; height: 100%; }
+    .cta-copy { position: relative; z-index: 1; }
+    .cta-copy h2 {
+      font-size: clamp(36px, 5.5vw, 72px);
+      line-height: .98; letter-spacing: -.04em; font-weight: 760;
+      margin: 18px 0 18px;
+      max-width: 760px;
+    }
+    .cta-copy h2 .accent { color: var(--primary); }
+    .cta-copy p { color: var(--text-secondary); font-size: 19px; line-height: 1.75; max-width: 640px; }
+    .cta-actions {
+      position: relative; z-index: 1;
+      display: flex; flex-wrap: wrap; gap: 14px; justify-content: flex-start;
+    }
+    .cta-side {
+      display: flex; flex-direction: column; gap: 20px; align-items: flex-start;
+    }
+    .cta-note {
+      color: var(--text-secondary); font-size: 14px; line-height: 1.7; max-width: 360px;
+    }
+
+    .site-footer {
+      padding: 28px 0 48px;
+      color: var(--text-secondary);
+      font-size: 14px;
+    }
+    .footer-inner {
+      display: flex; justify-content: space-between; gap: 24px; align-items: flex-start;
+      padding-top: 28px;
+      border-top: 1px solid #3a3236;
+    }
+    .footer-brand { display: flex; gap: 16px; align-items: flex-start; }
+    .footer-brand .mark {
+      width: 48px; height: 48px; border-radius: 16px; overflow: hidden; background: #2a1a20; flex: 0 0 auto;
+    }
+    .footer-brand .mark img { width: 100%; height: 100%; object-fit: cover; }
+    .footer-brand strong { display: block; color: var(--text-primary); font-size: 18px; margin-bottom: 4px; }
+    .footer-brand span { display: block; line-height: 1.7; max-width: 340px; }
+    .footer-links { display: flex; flex-wrap: wrap; gap: 10px 20px; justify-content: flex-end; }
+    .footer-links a {
+      padding: 8px 0; font-weight: 600; border-radius: 8px;
+      transition: color var(--dur-fast) var(--ease-smooth);
+    }
+    .footer-links a:hover { color: var(--text-primary); }
+    .footer-bottom {
+      margin-top: 22px;
+      display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+      color: #c9b2bb; font-size: 13px;
+    }
+
+    /* REVEAL */
+    .reveal {
+      opacity: 0; transform: translateY(18px);
+      transition: opacity 600ms var(--ease-smooth), transform 600ms var(--ease-smooth);
+    }
+    .reveal.visible { opacity: 1; transform: translateY(0); }
+    .delay-1 { transition-delay: 80ms; }
+    .delay-2 { transition-delay: 160ms; }
+    .delay-3 { transition-delay: 240ms; }
+
+    /* RESPONSIVE */
+    @media (max-width: 1120px) {
+      .feature-card { grid-column: span 6; }
+      .feature-card.wide { grid-column: span 6; }
+      .details-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .showcase-head { flex-direction: column; align-items: flex-start; }
+    }
+    @media (max-width: 960px) {
+      .hero-grid { grid-template-columns: 1fr; gap: 10px; }
+      .hero-copy { padding-bottom: 10px; max-width: none; }
+      .hero-visual { min-height: 560px; }
+      .section-head { grid-template-columns: 1fr; }
+      .privacy-panel { grid-template-columns: 1fr; }
+      .cta-panel { grid-template-columns: 1fr; align-items: start; }
+      .screens-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+      .screen-shot:nth-child(2), .screen-shot:nth-child(3) { transform: none; }
+      .screen-shot:nth-child(2) figcaption, .screen-shot:nth-child(3) figcaption { padding-bottom: 28px; }
+    }
+    @media (max-width: 720px) {
+      .container { width: min(100% - 40px, var(--max)); }
+      section { padding: 72px 0; }
+      .nav { flex-wrap: wrap; }
+      .nav-links { order: 3; width: 100%; justify-content: flex-start; overflow-x: auto; flex-wrap: nowrap; padding-bottom: 4px; }
+      .nav-links a { white-space: nowrap; }
+      .hero { padding-top: 44px; }
+      .hero h1 { font-size: clamp(54px, 15vw, 92px); }
+      .hero-visual { min-height: 500px; }
+      .float-card.rec { left: -4px; top: 110px; }
+      .float-card.priv { right: -4px; bottom: 90px; }
+      .deco.ring { width: 300px; height: 300px; right: -20px; }
+      .deco.bow { display: none; }
+      .feature-card, .feature-card.wide { grid-column: span 12; }
+      .details-grid { grid-template-columns: 1fr; }
+      .showcase-wrap { padding: 32px 18px 0; border-radius: 36px; }
+      .cta-panel { padding: 30px 24px; border-radius: 36px; }
+      .footer-inner { flex-direction: column; align-items: flex-start; }
+      .footer-links { justify-content: flex-start; }
+    }
+    @media (max-width: 480px) {
+      .screens-row { grid-template-columns: 1fr 1fr; gap: 14px; }
+      .screen-shot .frame { border-radius: 28px; padding: 6px; }
+      .screen-shot .frame-inner { border-radius: 22px; }
+      .hero-actions { flex-direction: column; align-items: stretch; }
+      .hero-actions .btn { justify-content: center; }
+      .btn { width: 100%; justify-content: center; }
+      .nav-cta span.label-full { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+      .reveal { opacity: 1; transform: none; }
+      .phone-mock:hover, .screen-shot:hover .frame, .card:hover, .btn:hover, .nav-links a:hover { transform: none; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <!-- SVG symbol sprites reused from website/support-sosauce.assets.Woblo -->
+  <svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true" focusable="false">
+    <symbol id="icon-star-4" viewBox="0 0 100 100">
+      <path fill="currentColor" d="M50 2c3 28 19 45 48 48-29 3-45 20-48 48-3-28-19-45-48-48C31 47 47 30 50 2Z"/>
+    </symbol>
+    <symbol id="icon-heart" viewBox="0 0 100 100">
+      <path fill="currentColor" d="M50 90C22 70 5 53 5 33 5 18 16 7 30 7c9 0 16 5 20 12 4-7 11-12 20-12 14 0 25 11 25 26 0 20-17 37-45 57Z"/>
+    </symbol>
+    <symbol id="icon-bow" viewBox="0 0 120 100">
+      <path fill="currentColor" d="M54 52 38 92l11-5 7 10 5-43Z"/>
+      <path fill="currentColor" d="M66 52 82 92l-11-5-7 10-5-43Z"/>
+      <path fill="currentColor" d="M60 46C44 20 14 6 7 28c-7 22 22 36 53 24Z"/>
+      <path fill="currentColor" d="M60 46c16-26 46-40 53-18 7 22-22 36-53 24Z"/>
+      <rect x="48" y="36" width="24" height="24" rx="10" fill="#ffb1c8"/>
+    </symbol>
+    <symbol id="icon-arrow" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M12 5l7 7-7 7"/>
+    </symbol>
+    <symbol id="icon-github" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M12 2C6.5 2 2 6.6 2 12.2c0 4.5 2.9 8.4 6.9 9.8.5.1.7-.2.7-.5v-1.8c-2.8.6-3.4-1.2-3.4-1.2-.5-1.1-1.1-1.5-1.1-1.5-.9-.7.1-.7.1-.7 1 .1 1.6 1.1 1.6 1.1.9 1.6 2.4 1.1 3 .8.1-.7.4-1.1.7-1.4-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.8-.1-.2-.4-1.3.1-2.7 0 0 .8-.3 2.8 1 .8-.2 1.7-.4 2.6-.4s1.8.1 2.6.4c2-1.3 2.8-1 2.8-1 .5 1.4.2 2.5.1 2.7.7.8 1 1.7 1 2.8 0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.9v2.8c0 .3.2.6.7.5 4-1.4 6.9-5.2 6.9-9.8C22 6.6 17.5 2 12 2Z"/>
+    </symbol>
+    <symbol id="icon-download" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14"/>
+    </symbol>
+    <symbol id="icon-mic" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.93V20H8v2h8v-2h-3v-2.07A7 7 0 0 0 19 11h-2Z"/>
+    </symbol>
+    <symbol id="icon-wave" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M3 10v4M7 7v10M11 4v16M15 7v10M19 10v4"/>
+    </symbol>
+    <symbol id="icon-shield" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M12 2 4.5 5.2v5.4c0 4.7 3.2 9 7.5 10.4 4.3-1.4 7.5-5.7 7.5-10.4V5.2L12 2Zm-1 13.6-2.8-2.8 1.4-1.4 1.4 1.4 3.8-3.8 1.4 1.4L11 15.6Z"/>
+    </symbol>
+    <symbol id="icon-spark" viewBox="0 0 24 24">
+      <path fill="currentColor" d="m12 2 1.9 4.8L18.8 9l-4.6 3.9 1.4 5.7L12 15.4 8.4 18.6l1.4-5.7L5.2 9l4.9-2.2L12 2Z"/>
+    </symbol>
+    <symbol id="icon-phone" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm3 14h2"/>
+    </symbol>
+    <symbol id="icon-bolt" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M13 2 4 14h7l-1 8 10-12h-7l0 0Z"/>
+    </symbol>
+    <symbol id="icon-text" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 7V5h16v2M9 19h6M12 5v14"/>
+    </symbol>
+    <symbol id="icon-palette" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M12 2a10 10 0 1 0 0 20h1.2a2.8 2.8 0 0 0 0-5.6H12a1.8 1.8 0 1 1 0-3.6h1.5A4.5 4.5 0 0 0 18 8.3C18 4.8 15.3 2 12 2ZM6.5 12a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4Zm2-4.5a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4Zm5 0a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4Z"/>
+    </symbol>
+    <symbol id="icon-bookmark" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M7 4h10a1 1 0 0 1 1 1v16l-6-4-6 4V5a1 1 0 0 1 1-1Z"/>
+    </symbol>
+    <symbol id="icon-clock" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 7v5l3 2m6-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/>
+    </symbol>
+    <symbol id="icon-search" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m21 21-4.3-4.3M10.5 18a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15Z"/>
+    </symbol>
+  </svg>
+
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="#top" aria-label="Flambo home">
+        <span class="brand-mark">
+          <img src="assets/icon.png" alt="" width="44" height="44" decoding="async">
+        </span>
+        <span>Flambo</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="#screens">Screens</a>
+        <a href="#privacy">Privacy</a>
+        <a href="#get">Get it</a>
+      </nav>
+      <a class="nav-cta" href="https://github.com/MoHamed-B-M/flambo/releases" target="_blank" rel="noopener noreferrer">
+        <svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-download"/></svg>
+        <span class="label-full">Get Flambo</span>
+      </a>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero" id="top" aria-label="Intro">
+      <div class="hero-bg" aria-hidden="true"></div>
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="hero-badge reveal">
+            <span class="badge-icon" aria-hidden="true"><svg><use href="#icon-spark"/></svg></span>
+            <span>Flambo 2.0 · Material 3 Expressive</span>
+          </p>
+          <h1 class="reveal delay-1">
+            Record.
+            <span class="soft">Keep it</span>
+            <span class="accent">yours.</span>
+          </h1>
+          <p class="hero-lead reveal delay-2">
+            Flambo is a calm, expressive voice recorder for Android. Capture ideas, meetings, and moments —
+            then transcribe and find them later. Everything stays on your device.
+          </p>
+          <div class="hero-actions reveal delay-3">
+            <a class="btn btn-primary" href="https://github.com/MoHamed-B-M/flambo/releases" target="_blank" rel="noopener noreferrer">
+              <svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-download"/></svg>
+              <span>Download release</span>
+            </a>
+            <a class="btn btn-tonal" href="https://github.com/MoHamed-B-M/flambo" target="_blank" rel="noopener noreferrer">
+              <svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-github"/></svg>
+              <span>View source</span>
+              <svg class="icon-arrow" aria-hidden="true" focusable="false"><use href="#icon-arrow"/></svg>
+            </a>
+          </div>
+          <div class="hero-meta reveal delay-3" aria-label="Highlights">
+            <span><svg class="mini" aria-hidden="true" focusable="false"><use href="#icon-shield"/></svg>Offline by design</span>
+            <span><svg class="mini" aria-hidden="true" focusable="false"><use href="#icon-mic"/></svg>Mic &amp; system sound</span>
+            <span><svg class="mini" aria-hidden="true" focusable="false"><use href="#icon-text"/></svg>On-device transcription</span>
+          </div>
+        </div>
+
+        <div class="hero-visual reveal delay-2" aria-hidden="true">
+          <div class="deco ring"></div>
+          <div class="deco bow"><svg><use href="#icon-bow"/></svg></div>
+          <div class="deco star-a"><svg><use href="#icon-star-4"/></svg></div>
+          <div class="deco star-b"><svg><use href="#icon-star-4"/></svg></div>
+          <div class="deco star-c"><svg><use href="#icon-star-4"/></svg></div>
+          <div class="deco heart-a"><svg><use href="#icon-heart"/></svg></div>
+
+          <div class="float-card rec">
+            <div class="fc-icon"><svg><use href="#icon-mic"/></svg></div>
+            <div>
+              <span class="fc-label">Recording</span>
+              <span class="fc-value">Clear &amp; steady</span>
+            </div>
+            <span class="pulse"></span>
+          </div>
+
+          <div class="phone-mock">
+            <div class="phone-screen">
+              <div class="phone-notch"></div>
+              <img src="assets/recording.jpg" alt="Flambo recording screen showing a live waveform and timer" width="1080" height="2400" fetchpriority="high" decoding="async">
+            </div>
+          </div>
+
+          <div class="float-card priv">
+            <div class="fc-icon"><svg><use href="#icon-shield"/></svg></div>
+            <div>
+              <span class="fc-label">Private</span>
+              <span class="fc-value">Stays on device</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="strip">
+      <div class="container strip-inner reveal">
+        <span class="pill"><svg aria-hidden="true" focusable="false"><use href="#icon-wave"/></svg>Live waveform</span>
+        <span class="pill"><svg aria-hidden="true" focusable="false"><use href="#icon-bookmark"/></svg>Bookmarks</span>
+        <span class="pill"><svg aria-hidden="true" focusable="false"><use href="#icon-text"/></svg>Whisper transcription</span>
+        <span class="pill"><svg aria-hidden="true" focusable="false"><use href="#icon-clock"/></svg>Auto-backup</span>
+        <span class="pill"><svg aria-hidden="true" focusable="false"><use href="#icon-palette"/></svg>Material You</span>
+      </div>
+    </div>
+    <section class="features" id="features" aria-labelledby="features-title">
+      <div class="container">
+        <div class="section-label reveal">
+          <svg class="spark" aria-hidden="true" focusable="false"><use href="#icon-star-4"/></svg>
+          <span class="eyebrow"><span class="dot" aria-hidden="true"></span>What it does</span>
+          <span class="line" aria-hidden="true"></span>
+        </div>
+        <div class="section-head">
+          <div class="reveal">
+            <h2 id="features-title">Built for real <span class="accent">recordings.</span></h2>
+          </div>
+          <p class="reveal delay-1">
+            Flambo 2.0 rebuilds the whole recording pipeline — so long takes, interruptions, and everyday notes all feel handled.
+          </p>
+        </div>
+
+        <div class="feature-grid">
+          <article class="card feature-card reveal">
+            <div class="card-icon" aria-hidden="true"><svg><use href="#icon-mic"/></svg></div>
+            <div>
+              <h3>One-tap recording</h3>
+              <p>Live waveform, a clear timer, pause/resume on a continuous timeline, and bookmarks you can drop right in the moment.</p>
+            </div>
+            <div class="card-meta"><svg aria-hidden="true" focusable="false"><use href="#icon-star-4"/></svg>Mic or system sound</div>
+          </article>
+
+          <article class="card feature-card reveal delay-1">
+            <div class="card-icon alt" aria-hidden="true"><svg><use href="#icon-text"/></svg></div>
+            <div>
+              <h3>Offline transcription</h3>
+              <p>Whisper turns recordings into text on-device. Pick a language model, import your own, then copy, share, or edit the transcript.</p>
+            </div>
+            <div class="card-meta"><svg aria-hidden="true" focusable="false"><use href="#icon-star-4"/></svg>Private by default</div>
+          </article>
+
+          <article class="card feature-card reveal delay-2">
+            <div class="card-icon" aria-hidden="true"><svg><use href="#icon-shield"/></svg></div>
+            <div>
+              <h3>Yours, on your device</h3>
+              <p>No account, no cloud upload. Your audio, transcripts, and models stay local — where they belong.</p>
+            </div>
+            <div class="card-meta"><svg aria-hidden="true" focusable="false"><use href="#icon-star-4"/></svg>No tracking</div>
+          </article>
+
+          <article class="card feature-card wide reveal">
+            <div class="card-icon alt" aria-hidden="true"><svg><use href="#icon-clock"/></svg></div>
+            <div>
+              <h3>Safe when life interrupts</h3>
+              <p>Chunked recording rotates long takes at a configurable interval. If a call comes in or audio focus is lost, Flambo pauses instead of ruining the take — and an interrupted session can be recovered on the next launch.</p>
+            </div>
+            <div class="card-meta"><svg aria-hidden="true" focusable="false"><use href="#icon-star-4"/></svg>Auto-backup &amp; recovery</div>
+          </article>
+
+          <article class="card feature-card wide reveal delay-1">
+            <div class="card-icon" aria-hidden="true"><svg><use href="#icon-wave"/></svg></div>
+            <div>
+              <h3>Playback that feels useful</h3>
+              <p>Scrub the waveform, jump by 5 or 10 seconds, change speed from 0.5× to 2×, and drop bookmarks during playback so the important moment is easy to find again.</p>
+            </div>
+            <div class="card-meta"><svg aria-hidden="true" focusable="false"><use href="#icon-star-4"/></svg>Waveform + bookmarks</div>
+          </article>
+        </div>
+      </div>
+    </section>
+    <section class="showcase" id="screens" aria-labelledby="screens-title">
+      <div class="container">
+        <div class="showcase-wrap">
+          <div class="showcase-head">
+            <div>
+              <p class="eyebrow reveal" style="margin-bottom:16px;"><span class="dot" aria-hidden="true"></span>Inside the app</p>
+              <h2 id="screens-title" class="reveal delay-1">Calm on the surface. <span class="accent">Serious</span> underneath.</h2>
+            </div>
+            <p class="reveal delay-2">A Material 3 Expressive interface with tonal surfaces, bouncy motion, and every control where you expect it.</p>
+          </div>
+
+          <div class="screens-row">
+            <figure class="screen-shot reveal">
+              <div class="frame">
+                <div class="frame-inner">
+                  <img src="assets/recording.jpg" alt="Recording screen with a live waveform, timer, and pause controls" loading="lazy" decoding="async" width="1080" height="2400">
+                </div>
+              </div>
+              <figcaption>Record</figcaption>
+            </figure>
+
+            <figure class="screen-shot reveal delay-1">
+              <div class="frame">
+                <div class="frame-inner">
+                  <img src="assets/home.jpg" alt="Home screen showing a library of recordings" loading="lazy" decoding="async" width="1080" height="2400">
+                </div>
+              </div>
+              <figcaption>Library</figcaption>
+            </figure>
+
+            <figure class="screen-shot reveal delay-2">
+              <div class="frame">
+                <div class="frame-inner">
+                  <img src="assets/playback.jpg" alt="Playback screen with waveform scrubber, speed controls, and bookmarks" loading="lazy" decoding="async" width="1080" height="2400">
+                </div>
+              </div>
+              <figcaption>Playback</figcaption>
+            </figure>
+
+            <figure class="screen-shot reveal delay-3">
+              <div class="frame">
+                <div class="frame-inner">
+                  <img src="assets/settings.jpg" alt="Settings screen with recording and appearance options" loading="lazy" decoding="async" width="1080" height="2400">
+                </div>
+              </div>
+              <figcaption>Settings</figcaption>
+            </figure>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="privacy" id="privacy" aria-labelledby="privacy-title">
+      <div class="container">
+        <div class="section-label reveal">
+          <svg class="spark" aria-hidden="true" focusable="false"><use href="#icon-heart"/></svg>
+          <span class="eyebrow"><span class="dot" aria-hidden="true"></span>Made with care</span>
+          <span class="line" aria-hidden="true"></span>
+        </div>
+
+        <div class="privacy-panel">
+          <div class="privacy-visual reveal">
+            <div class="big-star" aria-hidden="true"><svg><use href="#icon-star-4"/></svg></div>
+            <div class="small-heart" aria-hidden="true"><svg><use href="#icon-heart"/></svg></div>
+            <div class="shield" aria-hidden="true"><svg><use href="#icon-shield"/></svg></div>
+            <h3 id="privacy-title">Private by<br>nature.</h3>
+            <p>Your recordings are personal. Flambo treats them that way — local storage, on-device processing, no account required.</p>
+          </div>
+
+          <div class="privacy-points">
+            <div class="point reveal">
+              <div class="point-icon" aria-hidden="true"><svg><use href="#icon-shield"/></svg></div>
+              <div>
+                <h4>Everything stays local</h4>
+                <p>Audio, transcripts, and speech models live on your device. Flambo works without an account and without cloud uploads.</p>
+              </div>
+            </div>
+            <div class="point reveal delay-1">
+              <div class="point-icon" aria-hidden="true"><svg><use href="#icon-bolt"/></svg></div>
+              <div>
+                <h4>Ready for the long take</h4>
+                <p>Chunked auto-backup, call-aware pause, and crash recovery help protect a recording when the day gets messy.</p>
+              </div>
+            </div>
+            <div class="point reveal delay-2">
+              <div class="point-icon" aria-hidden="true"><svg><use href="#icon-search"/></svg></div>
+              <div>
+                <h4>Easy to find later</h4>
+                <p>Search recordings and transcripts, add tags and favorites, rename inline, and keep a clean library with trash and undo.</p>
+              </div>
+            </div>
+            <div class="point reveal delay-3">
+              <div class="point-icon" aria-hidden="true"><svg><use href="#icon-palette"/></svg></div>
+              <div>
+                <h4>Feels at home on Android</h4>
+                <p>Material 3 Expressive design, dynamic Material You color, edge-to-edge layout, and motion that stays respectful of your settings.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="details" aria-labelledby="details-title">
+      <div class="container">
+        <div class="section-label reveal">
+          <svg class="spark" aria-hidden="true" focusable="false"><use href="#icon-star-4"/></svg>
+          <span class="eyebrow"><span class="dot" aria-hidden="true"></span>The details</span>
+          <span class="line" aria-hidden="true"></span>
+        </div>
+        <div class="section-head">
+          <div class="reveal">
+            <h2 id="details-title">Small things, <span class="accent">done right.</span></h2>
+          </div>
+          <p class="reveal delay-1">The kind of features you only notice when they’re missing.</p>
+        </div>
+
+        <div class="details-grid">
+          <div class="detail reveal">
+            <span class="k">Sources</span>
+            <div class="v">Mic &amp; system sound</div>
+            <p>Record your voice, or capture app audio on Android 10+ with AudioPlaybackCapture.</p>
+          </div>
+          <div class="detail reveal delay-1">
+            <span class="k">Control</span>
+            <div class="v">Shortcuts &amp; automation</div>
+            <p>Launcher shortcuts, plus Key Mapper and Tasker actions — even fully headless.</p>
+          </div>
+          <div class="detail reveal delay-2">
+            <span class="k">Quality</span>
+            <div class="v">Clean audio</div>
+            <p>Live noise reduction, plus one-tap offline enhancement with Light, Balanced, or Strong.</p>
+          </div>
+          <div class="detail reveal delay-3">
+            <span class="k">Open</span>
+            <div class="v">Built in the open</div>
+            <p>Source on GitHub, built with Kotlin and Jetpack Compose. Contributions are welcome.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="cta" id="get" aria-labelledby="get-title">
+      <div class="container">
+        <div class="cta-panel reveal">
+          <div class="deco-cta" aria-hidden="true"><svg><use href="#icon-star-4"/></svg></div>
+          <div class="cta-copy">
+            <p class="eyebrow"><span class="dot" aria-hidden="true"></span>Get Flambo</p>
+            <h2 id="get-title">A recorder that <span class="accent">stays out of the way.</span></h2>
+            <p>Grab the latest release, install it on Android, and keep your voice notes clear, searchable, and yours.</p>
+            <div class="hero-meta" style="margin-top:24px;">
+              <span><svg class="mini" aria-hidden="true" focusable="false"><use href="#icon-phone"/></svg>Android 7.0+</span>
+              <span><svg class="mini" aria-hidden="true" focusable="false"><use href="#icon-shield"/></svg>No account</span>
+              <span><svg class="mini" aria-hidden="true" focusable="false"><use href="#icon-spark"/></svg>Free &amp; open source</span>
+            </div>
+          </div>
+          <div class="cta-side">
+            <div class="cta-actions">
+              <a class="btn btn-primary" href="https://github.com/MoHamed-B-M/flambo/releases" target="_blank" rel="noopener noreferrer">
+                <svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-download"/></svg>
+                <span>Download on GitHub</span>
+              </a>
+              <a class="btn btn-outline" href="https://github.com/MoHamed-B-M/flambo" target="_blank" rel="noopener noreferrer">
+                <svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-github"/></svg>
+                <span>Source code</span>
+              </a>
+            </div>
+            <p class="cta-note">Previews are also available from the <a href="https://github.com/MoHamed-B-M/flambo/actions/workflows/build.yaml" target="_blank" rel="noopener noreferrer" style="text-decoration:underline; text-underline-offset:3px;">2.0 build workflow</a>. Enable “Install unknown apps” when sideloading.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-inner">
+        <div class="footer-brand">
+          <span class="mark"><img src="assets/icon.png" alt="" width="48" height="48" loading="lazy" decoding="async"></span>
+          <div>
+            <strong>Flambo</strong>
+            <span>A calm, expressive voice recorder for Android. Record, transcribe, and keep everything on your device.</span>
+          </div>
+        </div>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="https://github.com/MoHamed-B-M/flambo" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://github.com/MoHamed-B-M/flambo/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+          <a href="https://t.me/flambomd3" target="_blank" rel="noopener noreferrer">Telegram</a>
+          <a href="https://github.com/MoHamed-B-M/flambo/blob/2.0/PRIVACY_POLICY.md" target="_blank" rel="noopener noreferrer">Privacy policy</a>
+        </nav>
+      </div>
+      <div class="footer-bottom">
+        <span>© 2026 Flambo. Open source on GitHub.</span>
+        <span>Made with care for the people who use it.</span>
+      </div>
+    </div>
+  </footer>
+  <script>
+    // Small, respectful reveal-on-scroll. Honors reduced motion (and the CSS also disables it).
+    (function () {
+      var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      var items = Array.prototype.slice.call(document.querySelectorAll('.reveal'));
+      if (reduce || !('IntersectionObserver' in window)) {
+        items.forEach(function (el) { el.classList.add('visible'); });
+        return;
+      }
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('visible');
+            io.unobserve(entry.target);
+          }
+        });
+      }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
+      items.forEach(function (el) { io.observe(el); });
+    })();
+  </script>
+</body>
+</html>

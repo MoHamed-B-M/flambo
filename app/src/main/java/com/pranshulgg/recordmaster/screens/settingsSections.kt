@@ -618,7 +618,6 @@ fun SpeechSettingsSection(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-@Composable
 fun AppNameSettingsSection(
     app: RecordMasterApp,
     scope: CoroutineScope,
@@ -627,6 +626,7 @@ fun AppNameSettingsSection(
     val appName by app.prefs.appNameFlow.collectAsState(initial = AppName.FLAMBO)
     val currentName = stringResource(appName.labelRes)
     val options = AppName.entries.map { stringResource(it.labelRes) }
+    val labelToAppName = AppName.entries.associateBy { stringResource(it.labelRes) }
 
     SettingSection(
         title = "Launcher",
@@ -638,8 +638,7 @@ fun AppNameSettingsSection(
                 options = options,
                 selectedOption = currentName,
                 onOptionSelected = { label ->
-                    val selected = AppName.entries.firstOrNull { stringResource(it.labelRes) == label }
-                        ?: AppName.FLAMBO
+                    val selected = labelToAppName[label] ?: AppName.FLAMBO
                     scope.launch {
                         app.prefs.setAppName(selected)
                         app.prefs.updateAppName(selected == AppName.RECORDER)

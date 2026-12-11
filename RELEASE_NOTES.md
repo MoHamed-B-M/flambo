@@ -20,6 +20,8 @@
 * **Personalization & appearance:** New appearance options including app fonts (font picker/catalog, custom font import, Google Sans Rounded), black-and-white mode, AMOLED-friendly styling, and motion/accessibility controls. (`c87e4b8`, `01918a4`, `1c7194c`, `4dc3526`, `9189659`, `c5c4e99`, `094adbf`, `b40aaab`, `8711c96`, `7cb48f2`, `9555962`)
 * **2.0 welcome / version announcement:** Added version tracking and a Material 3 welcome sheet for the 2.0 release, with a debug rerun trigger in settings. (`52a6769`, `9aabb24`, `edebd90`, `10e4c11`)
 * **Automation & shortcuts:** Added automation triggers (Key Mapper/Tasker) and fixed recorder shortcut/start behavior. (`2555ca4` era follow-ups, `e65ee42`, `c9621a1`)
+* **Customizable app name in launcher:** Choose between "Flambo" (default) and "Recorder" in Settings → Appearance → App name. Implemented via activity-aliases toggled through PackageManager, without killing the app process. (`bfcca17`)
+* **Expressive paused-take actions:** The "Resume recording" and "Save & exit" buttons on the paused recording screen now share the same bouncy shape-morphing press animation (corner-radius morph + content scale) as the main Record button, using independent interaction sources per button. (`bfcca17`)
 * **Reliability & fixes:** Improved recording interruption handling, permission/lint/build fixes, notification/playback fixes, UI fixes, and general stability improvements across the 2.0 branch.
 * **Project/docs/build updates:** README refresh, screenshots placeholder, launcher icon update, Dependabot, CI/build updates, and contact/security doc updates. (`3754bac`, `a52672c`, `2704b18`, `4177b8d`, `5e79d41`, `11beb5e`, `fd435e0`, `f913e84`, `9a9630a`, `a1ea54b`, `906d354`, `2e174a5`, `eb7e022`)
 
@@ -129,6 +131,10 @@
 - `c9621a1` fix: open the recorder page when a shortcut starts a take (#16)
 - `2beadd0` fix(ui): stop the 140dp void between month sections (#19)
 - `e235886` fix(recording): adapt paused-take actions to narrow widths
+
+### Customization / launcher
+- `bfcca17` feat(settings): add customizable app name in launcher (Flambo / Recorder) via activity-aliases
+- `bfcca17` feat(recording): add ExpressiveActionButton with shape-morphing press animation to paused-take actions
 
 ### Docs / branding / maintenance / CI
 - `fd435e0` chore: point contact email at benmohamedm715@gmail.com (#20)

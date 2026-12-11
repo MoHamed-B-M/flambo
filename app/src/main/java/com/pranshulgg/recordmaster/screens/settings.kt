@@ -30,6 +30,8 @@ import com.pranshulgg.recordmaster.core.domain.AnimationSpeed
 import com.pranshulgg.recordmaster.core.domain.AutoSaveInterval
 import com.pranshulgg.recordmaster.core.domain.RecordingFormat
 import com.pranshulgg.recordmaster.core.domain.RecordingQuality
+import com.pranshulgg.recordmaster.core.data.PreferencesManager
+import com.pranshulgg.recordmaster.core.data.AppName
 import com.pranshulgg.recordmaster.core.record.AutomationTriggers
 import com.pranshulgg.recordmaster.helpers.PreferencesHelper
 import com.pranshulgg.recordmaster.ui.components.SettingSection
@@ -71,6 +73,7 @@ fun SettingsPage(
     val languageTag by app.prefs.sttLanguageFlow.collectAsState(initial = "")
     val reduceAnimations by app.prefs.reduceAnimationsFlow.collectAsState(initial = false)
     val animationSpeed by app.prefs.animationSpeedFlow.collectAsState(initial = AnimationSpeed.Default)
+    val appName by app.prefs.appNameFlow.collectAsState(initial = AppName.FLAMBO)
     val systemReducedMotion = rememberSystemReducedMotion()
 
     // SharedPreferences has no flow. Reading it without `remember` means the
@@ -138,6 +141,12 @@ fun SettingsPage(
                             title = "App looks",
                             description = "${currentTheme.storageValue} theme \u00B7 $colorSource",
                             onClick = { navController.navigate("SettingsAppLooks") }
+                        ),
+                        SettingTile.NavigationTile(
+                            leading = { SettingsTileIcon(R.drawable.label_24px) },
+                            title = "App name",
+                            description = appName.labelRes?.let { context.getString(it) } ?: "Flambo",
+                            onClick = { navController.navigate("SettingsAppName") }
                         )
                     )
                 )

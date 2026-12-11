@@ -37,8 +37,10 @@ import com.pranshulgg.recordmaster.helpers.SnackbarManager
 import com.pranshulgg.recordmaster.screens.AboutScreen
 import com.pranshulgg.recordmaster.screens.AccessibilitySettingsPage
 import com.pranshulgg.recordmaster.screens.AppLooksSettingsPage
+import com.pranshulgg.recordmaster.screens.AppNameSettingsPage
 import com.pranshulgg.recordmaster.screens.AutomationSettingsPage
 import com.pranshulgg.recordmaster.screens.HomeScreen
+import com.pranshulgg.recordmaster.screens.OnboardingScreen
 import com.pranshulgg.recordmaster.screens.PlayRecordingScreen
 import com.pranshulgg.recordmaster.screens.PlaybackSettingsPage
 import com.pranshulgg.recordmaster.screens.PolicyPage
@@ -128,11 +130,18 @@ class MainActivity : ComponentActivity() {
             // value stamped into lastRunVersion once the dialog is closed.
             val currentVersion = BuildConfig.VERSION_NAME
             var showAnnouncementDialog by remember { mutableStateOf(false) }
+            var startDestination by remember { mutableStateOf<String?>(null) }
 
             LaunchedEffect(currentVersion) {
                 val lastRun = runCatching { app.prefs.lastRunVersion() }.getOrDefault("")
                 val seen = runCatching { app.prefs.hasSeen2_0Announcement() }.getOrDefault(false)
-                showAnnouncementDialog = shouldShowAnnouncement(lastRun, currentVersion, seen)
+                val seenOnboarding = runCatching { app.prefs.hasSeenOnboarding() }.getOrDefault(false)
+                val needsOnboarding = !seenOnboarding &&
+                    (lastRun.isBlank() || isVersionBelow(lastRun, PreferencesManager.ANNOUNCEMENT_VERSION))
+
+                startDestination = if (needsOnboarding) ROUTE_ONBOARDING else ROUTE_HOME
+                showAnnouncementDialog = !needsOnboarding &&
+                    shouldShowAnnouncement(lastRun, currentVersion, seen)
             }
 
             // Every exit path stamps the current version; otherwise the welcome
@@ -223,13 +232,14 @@ class MainActivity : ComponentActivity() {
                     runCatching {
                         navController.navigate(route) {
                             launchSingleTop = true
-                            popUpTo("homePage") { inclusive = false }
+                            popUpTo(ROUTE_HOME) { inclusive = false }
                         }
                     }
                 }
+                val resolvedStartDestination = startDestination ?: return@RecordMasterTheme
                 NavHost(
                     modifier = Modifier.background(MaterialTheme.colorScheme.surface),
-                    navController = navController, startDestination = "homePage",
+                    navController = navController, startDestination = resolvedStartDestination,
                     enterTransition = {
                         NavTransitions.enter(motionScheme)
                     },
@@ -245,8 +255,21 @@ class MainActivity : ComponentActivity() {
                         NavTransitions.popExit(motionScheme)
                     }
                 ) {
-
-                    composable("homePage") { HomeScreen(navController, snackbarHostState = snackbarHostState, playback = playbackController) }
+                    composable(ROUTE_ONBOARDING) {
+                        OnboardingScreen(
+                            onFinished = {
+                                scope.launch {
+                                    app.prefs.setHasSeenOnboarding(true)
+                                    app.prefs.setLastRunVersion(currentVersion)
+                                    navController.navigate(ROUTE_HOME) {
+                                        popUpTo(ROUTE_ONBOARDING) { inclusive = true }
+                                        launchSingleTop = true
+                                    }
+                                }
+                            }
+                        )
+                    }
+                    composable(ROUTE_HOME) { HomeScreen(navController, snackbarHostState = snackbarHostState, playback = playbackController) }
                     composable("record") { RecordingScreen(onDone = { navController.popBackStack() }) }
                     composable("OpenSettings") { SettingsPage(
                         navController = navController,
@@ -255,6 +278,12 @@ class MainActivity : ComponentActivity() {
                         snackbarHostState = snackbarHostState,
                         onRerunAnnouncement = { rerunAnnouncement() },
                     ) }
+                    composable("SettingsAppName") {
+                        AppNameSettingsPage(
+                            navController = navController,
+                            snackbarHostState = snackbarHostState
+                        )
+                    }
                     composable("SettingsAppLooks") { AppLooksSettingsPage(
                         navController = navController,
                         currentTheme = themeMode,
@@ -501,10 +530,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
+        const val ROUTE_HOME = "homePage"
+        const val ROUTE_ONBOARDING = "onboarding"
         /** Must match the `composable("record")` route in [setContent]. */
         const val ROUTE_RECORD = "record"
     }
 }
+
 
 
 

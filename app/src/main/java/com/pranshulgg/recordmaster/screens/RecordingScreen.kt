@@ -7,19 +7,25 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -48,8 +54,11 @@ import com.pranshulgg.recordmaster.core.playback.ReviewController
 import com.pranshulgg.recordmaster.core.record.PauseReason
 import com.pranshulgg.recordmaster.ui.components.ConfirmDialog
 import com.pranshulgg.recordmaster.ui.components.Symbol
+import com.pranshulgg.recordmaster.ui.expressive.ExpressiveMotion
 import com.pranshulgg.recordmaster.ui.expressive.LocalReducedMotion
+import com.pranshulgg.recordmaster.ui.expressive.pressSpring
 import com.pranshulgg.recordmaster.ui.expressive.standardSpring
+import com.pranshulgg.recordmaster.ui.expressive.tapFeedbackDurationMillis
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -73,6 +82,13 @@ fun RecordingScreen(onDone: () -> Unit) {
     val locationTagging by app.prefs.locationTaggingFlow.collectAsState(initial = false)
 
     val snackbarHostState = remember { SnackbarHostState() }
+    suspend fun showSnack(message: String) {
+        snackbarHostState.showSnackbar(
+            message = message,
+            actionLabel = "✕",
+            duration = SnackbarDuration.Short
+        )
+    }
     val coroutineScope = rememberCoroutineScope()
 
     val isRecording = recorderState.isRecording
@@ -110,7 +126,7 @@ fun RecordingScreen(onDone: () -> Unit) {
                     screenTitle = title
                     mainTitle = title
                 } else {
-                    snackbarHostState.showSnackbar("Could not start recorder")
+                    showSnack("Could not start recorder")
                 }
             } finally {
                 isStarting = false
@@ -120,7 +136,14 @@ fun RecordingScreen(onDone: () -> Unit) {
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
-        onResult = { startNow() }
+        onResult = { granted ->
+            if (!granted) {
+                coroutineScope.launch {
+                    showSnack("Notification permission is needed to show recording status in the background.")
+                }
+            }
+            startNow()
+        }
     )
 
     fun startAfterNotificationPermission() {
@@ -144,9 +167,7 @@ fun RecordingScreen(onDone: () -> Unit) {
                 startAfterNotificationPermission()
             } else {
                 coroutineScope.launch {
-                    snackbarHostState.showSnackbar(
-                        "Location permission denied. Turn off Location tagging in Settings to record."
-                    )
+                    showSnack("Location permission denied. Turn off Location tagging in Settings to record.")
                 }
             }
         }
@@ -172,7 +193,7 @@ fun RecordingScreen(onDone: () -> Unit) {
                 startAfterLocationPermission()
             } else {
                 coroutineScope.launch {
-                    snackbarHostState.showSnackbar("Mic permission is required to record")
+                    showSnack("Mic permission is required to record")
                 }
             }
         }
@@ -192,7 +213,7 @@ fun RecordingScreen(onDone: () -> Unit) {
                 coroutineScope.launch { refreshMicrophoneOptions() }
             } else {
                 coroutineScope.launch {
-                    snackbarHostState.showSnackbar("Bluetooth permission is required to list Bluetooth microphones")
+                    showSnack("Bluetooth permission is required to list Bluetooth microphones")
                 }
             }
         }
@@ -225,7 +246,12 @@ fun RecordingScreen(onDone: () -> Unit) {
     val reducedMotion = LocalReducedMotion.current
 
     Scaffold(
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
+            )
+        },
         topBar = {
             TopAppBar(
                 title = {Text(screenTitle)},
@@ -254,7 +280,7 @@ fun RecordingScreen(onDone: () -> Unit) {
                             onClick = {
                                 val timestamp = controller.addBookmark()
                                 coroutineScope.launch {
-                                    snackbarHostState.showSnackbar(
+                                    showSnack(
                                         if (timestamp != null) {
                                             "Bookmark added at ${formatElapsed(timestamp / 1000L)}"
                                         } else {
@@ -400,7 +426,7 @@ fun RecordingScreen(onDone: () -> Unit) {
                         onResume = {
                             controller.resume()
                             coroutineScope.launch {
-                                snackbarHostState.showSnackbar(
+                                showSnack(
                                     if (!controller.state.value.isPaused) "Resumed"
                                     else "Couldn't resume recording"
                                 )
@@ -408,7 +434,7 @@ fun RecordingScreen(onDone: () -> Unit) {
                         },
                         onSave = {
                             coroutineScope.launch {
-                                snackbarHostState.showSnackbar("Saving recording…")
+                                showSnack("Saving recording…")
                             }
                             controller.stop(
                                 onSaved = { recording ->
@@ -420,7 +446,7 @@ fun RecordingScreen(onDone: () -> Unit) {
                                 },
                                 onError = { message ->
                                     coroutineScope.launch {
-                                        snackbarHostState.showSnackbar(message)
+                                        showSnack(message)
                                     }
                                 }
                             )
@@ -444,7 +470,9 @@ fun RecordingScreen(onDone: () -> Unit) {
 
 
                     Box(
-                       modifier = if (!isRecording) Modifier.fillMaxWidth() else Modifier.weight(1f),
+                       modifier = Modifier
+                           .weight(1f)
+                           .then(if (!isRecording) Modifier.padding(horizontal = 24.dp) else Modifier),
                         contentAlignment = Alignment.Center
 
                     ) {
@@ -472,14 +500,14 @@ fun RecordingScreen(onDone: () -> Unit) {
                                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                                                     controller.pause()
                                                     coroutineScope.launch {
-                                                        snackbarHostState.showSnackbar(
+                                                        showSnack(
                                                             if (controller.state.value.isPaused) "Paused"
                                                             else "Pause failed on this device"
                                                         )
                                                     }
                                                 } else {
                                                     coroutineScope.launch {
-                                                        snackbarHostState.showSnackbar(
+                                                        showSnack(
                                                             "Pause not supported on this device"
                                                         )
                                                     }
@@ -490,14 +518,14 @@ fun RecordingScreen(onDone: () -> Unit) {
                                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                                                     controller.resume()
                                                     coroutineScope.launch {
-                                                        snackbarHostState.showSnackbar(
+                                                        showSnack(
                                                             if (!controller.state.value.isPaused) "Resumed"
                                                             else "Resume failed on this device"
                                                         )
                                                     }
                                                 } else {
                                                     coroutineScope.launch {
-                                                        snackbarHostState.showSnackbar(
+                                                        showSnack(
                                                             "Resume not supported on this device"
                                                         )
                                                     }
@@ -505,8 +533,10 @@ fun RecordingScreen(onDone: () -> Unit) {
                                             }
                                         }
                                     },
-                                    modifier = Modifier.heightIn(ButtonDefaults.LargeContainerHeight).fillMaxWidth(if (!isRecording) 0.6f else 1f),
-                                    contentPadding = if (!isRecording)  ButtonDefaults.contentPaddingFor(ButtonDefaults.LargeContainerHeight) else PaddingValues(0.dp),
+                                    modifier = Modifier
+                                        .heightIn(ButtonDefaults.LargeContainerHeight)
+                                        .fillMaxWidth(if (!isRecording) 0.72f else 1f),
+                                    contentPadding = if (!isRecording)  ButtonDefaults.contentPaddingFor(ButtonDefaults.LargeContainerHeight) else PaddingValues(horizontal = 12.dp),
 
                                     shapes = ToggleButtonDefaults.shapes(),
                                 ) {
@@ -520,7 +550,18 @@ fun RecordingScreen(onDone: () -> Unit) {
 
                                     Symbol(iconRes, size = 28.dp, color = contentColor,)
                                     Spacer(Modifier.width(5.dp))
-                                    Text(buttonLabel, color = contentColor, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                                    Text(
+                                        text = buttonLabel,
+                                        color = contentColor,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 20.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        autoSize = TextAutoSize.StepBased(
+                                            minFontSize = 14.sp,
+                                            maxFontSize = 20.sp
+                                        )
+                                    )
                                 }
                     }
 
@@ -548,12 +589,12 @@ fun RecordingScreen(onDone: () -> Unit) {
                                                 coroutineScope.launch {
                                                     screenTitle = recording.title
                                                     mainTitle = recording.title
-                                                    snackbarHostState.showSnackbar("Saved: ${recording.filePath}")
+                                                    showSnack("Saved: ${recording.filePath}")
                                                 }
                                             },
                                             onError = { message ->
                                                 coroutineScope.launch {
-                                                    snackbarHostState.showSnackbar(message)
+                                                    showSnack(message)
                                                 }
                                             }
                                         )
@@ -618,7 +659,7 @@ fun RecordingScreen(onDone: () -> Unit) {
                                     coroutineScope.launch {
                                         val error = controller.switchMicrophone(selected)
                                         showMicrophonePicker = false
-                                        snackbarHostState.showSnackbar(
+                                        showSnack(
                                             error ?: "Microphone: ${selected.displayName}"
                                         )
                                     }
@@ -655,6 +696,7 @@ private fun ReviewControls(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.navigationBars)
             .clip(MaterialTheme.shapes.large)
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .padding(12.dp),
@@ -766,11 +808,82 @@ private fun ReviewControls(
 }
 
 @Composable
+private fun ExpressiveActionButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    containerColor: androidx.compose.ui.graphics.Color,
+    contentColor: androidx.compose.ui.graphics.Color,
+    height: androidx.compose.ui.unit.Dp = 56.dp,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    var tapGeneration by remember { mutableIntStateOf(0) }
+    var tapped by remember { mutableStateOf(false) }
+    val reducedMotion = LocalReducedMotion.current
+    val tapFeedbackMillis = tapFeedbackDurationMillis()
+    LaunchedEffect(tapGeneration) {
+        if (tapGeneration > 0 && !reducedMotion) {
+            tapped = true
+            delay(tapFeedbackMillis)
+            tapped = false
+        }
+    }
+    val visualPressed = pressed || tapped
+    val restCorner = height / 2
+    val pressedCorner = (height / 2 - 8.dp).coerceAtLeast(0.dp)
+    val cornerRadius by animateDpAsState(
+        targetValue = if (visualPressed && enabled) pressedCorner else restCorner,
+        animationSpec = standardSpring(),
+        label = "expressive button corner radius",
+    )
+    val contentScale by animateFloatAsState(
+        targetValue = ExpressiveMotion.pressScale(visualPressed, enabled),
+        animationSpec = pressSpring(),
+        label = "expressive button content scale",
+    )
+    val extraPadding by animateDpAsState(
+        targetValue = if (visualPressed && enabled) 16.dp else 0.dp,
+        animationSpec = standardSpring(),
+        label = "expressive button horizontal padding",
+    )
+
+    Button(
+        onClick = {
+            tapGeneration++
+            onClick()
+        },
+        enabled = enabled,
+        shape = RoundedCornerShape(cornerRadius),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = containerColor,
+            contentColor = contentColor,
+        ),
+        interactionSource = interactionSource,
+        contentPadding = PaddingValues(horizontal = 24.dp + extraPadding, vertical = 12.dp),
+        modifier = modifier
+            .height(height)
+            .fillMaxWidth(),
+    ) {
+        Box(
+            modifier = Modifier.graphicsLayer {
+                scaleX = contentScale
+                scaleY = contentScale
+            },
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
 private fun ResumeActionButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
-    FilledTonalButton(
+    ExpressiveActionButton(
         onClick = onClick,
         modifier = modifier.heightIn(min = 56.dp),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
     ) {
         ReviewActionButtonContent(R.drawable.fiber_manual_record_24px, "Resume recording")
     }
@@ -778,10 +891,11 @@ private fun ResumeActionButton(modifier: Modifier = Modifier, onClick: () -> Uni
 
 @Composable
 private fun SaveActionButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Button(
+    ExpressiveActionButton(
         onClick = onClick,
         modifier = modifier.heightIn(min = 56.dp),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+        containerColor = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
     ) {
         ReviewActionButtonContent(R.drawable.check, "Save & exit")
     }

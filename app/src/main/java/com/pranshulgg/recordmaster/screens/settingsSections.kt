@@ -21,6 +21,7 @@ import com.pranshulgg.recordmaster.R
 import com.pranshulgg.recordmaster.RecordMasterApp
 import com.pranshulgg.recordmaster.core.audio.EnhanceStrength
 import com.pranshulgg.recordmaster.core.data.PreferencesManager
+import com.pranshulgg.recordmaster.core.data.AppName
 import com.pranshulgg.recordmaster.core.data.StorageVolumes
 import com.pranshulgg.recordmaster.core.domain.AutoSaveInterval
 import com.pranshulgg.recordmaster.core.domain.MicrophoneInput
@@ -609,6 +610,39 @@ fun SpeechSettingsSection(
                 title = "Speech model",
                 description = modelDescription,
                 onClick = onOpenModels
+            )
+        )
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun AppNameSettingsSection(
+    app: RecordMasterApp,
+    scope: CoroutineScope,
+    showMessage: suspend (String) -> Unit
+) {
+    val context = LocalContext.current
+    val appName by app.prefs.appNameFlow.collectAsState(initial = AppName.FLAMBO)
+
+    SettingSection(
+        title = "Launcher",
+        tiles = listOf(
+            SettingTile.DialogOptionTile(
+                leading = { SettingsTileIcon(R.drawable.label_24px) },
+                title = "App name",
+                description = context.getString(appName.labelRes),
+                options = AppName.entries.map { context.getString(it.labelRes) },
+                selectedOption = context.getString(appName.labelRes),
+                onOptionSelected = { label ->
+                    val selected = AppName.entries.firstOrNull { context.getString(it.labelRes) == label }
+                        ?: AppName.FLAMBO
+                    scope.launch {
+                        app.prefs.setAppName(selected)
+                        app.prefs.updateAppName(selected == AppName.RECORDER)
+                        showMessage("App name updated. It may take a moment to reflect on your home screen.")
+                    }
+                }
             )
         )
     )

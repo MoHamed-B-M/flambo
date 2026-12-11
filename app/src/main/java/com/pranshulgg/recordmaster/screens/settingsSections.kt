@@ -16,11 +16,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import com.pranshulgg.recordmaster.R
 import com.pranshulgg.recordmaster.RecordMasterApp
 import com.pranshulgg.recordmaster.core.audio.EnhanceStrength
 import com.pranshulgg.recordmaster.core.data.PreferencesManager
+import com.pranshulgg.recordmaster.core.data.AppName
 import com.pranshulgg.recordmaster.core.data.StorageVolumes
 import com.pranshulgg.recordmaster.core.domain.AutoSaveInterval
 import com.pranshulgg.recordmaster.core.domain.MicrophoneInput
@@ -609,6 +611,40 @@ fun SpeechSettingsSection(
                 title = "Speech model",
                 description = modelDescription,
                 onClick = onOpenModels
+            )
+        )
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun AppNameSettingsSection(
+    app: RecordMasterApp,
+    scope: CoroutineScope,
+    showMessage: suspend (String) -> Unit
+) {
+    val appName by app.prefs.appNameFlow.collectAsState(initial = AppName.FLAMBO)
+    val currentName = stringResource(appName.labelRes)
+    val options = AppName.entries.map { stringResource(it.labelRes) }
+    val labelToAppName = AppName.entries.associateBy { stringResource(it.labelRes) }
+
+    SettingSection(
+        title = "Launcher",
+        tiles = listOf(
+            SettingTile.DialogOptionTile(
+                leading = { SettingsTileIcon(R.drawable.label_24px) },
+                title = "App name",
+                description = currentName,
+                options = options,
+                selectedOption = currentName,
+                onOptionSelected = { label ->
+                    val selected = labelToAppName[label] ?: AppName.FLAMBO
+                    scope.launch {
+                        app.prefs.setAppName(selected)
+                        app.prefs.updateAppName(selected == AppName.RECORDER)
+                        showMessage("App name updated. It may take a moment to reflect on your home screen.")
+                    }
+                }
             )
         )
     )

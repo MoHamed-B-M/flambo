@@ -32,11 +32,6 @@
             android:label="@string/app_name"
             android:launchMode="singleTop"
             android:theme="@style/Theme.RecordMaster">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
             <!-- Fired by launcher shortcuts and by automation apps
                  (e.g. Key Mapper hardware-key bindings). -->
             <intent-filter>
@@ -159,6 +154,31 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- Activity aliases for customizable app name in launcher -->
+        <activity-alias
+            android:name=".AliasFlambo"
+            android:enabled="true"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".AliasRecorder"
+            android:enabled="false"
+            android:exported="true"
+            android:label="@string/recorder_app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
     </application>
 

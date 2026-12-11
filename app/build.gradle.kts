@@ -46,8 +46,8 @@ android {
         applicationId = "com.flambo.recorder"
         minSdk = 24
         targetSdk = 36
-        versionCode = System.getenv("FLAMBO_VERSION_CODE")?.toIntOrNull() ?: 2
-        versionName = System.getenv("FLAMBO_VERSION_NAME") ?: "2.0.0"
+        versionCode = System.getenv("FLAMBO_VERSION_CODE")?.toIntOrNull() ?: 3
+        versionName = System.getenv("FLAMBO_VERSION_NAME") ?: "2.0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

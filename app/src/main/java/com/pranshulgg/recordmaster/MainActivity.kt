@@ -37,6 +37,7 @@ import com.pranshulgg.recordmaster.helpers.SnackbarManager
 import com.pranshulgg.recordmaster.screens.AboutScreen
 import com.pranshulgg.recordmaster.screens.AccessibilitySettingsPage
 import com.pranshulgg.recordmaster.screens.AppLooksSettingsPage
+import com.pranshulgg.recordmaster.screens.AppNameSettingsPage
 import com.pranshulgg.recordmaster.screens.AutomationSettingsPage
 import com.pranshulgg.recordmaster.screens.AudioEditorScreen
 import com.pranshulgg.recordmaster.screens.HomeScreen
@@ -260,6 +261,7 @@ class MainActivity : ComponentActivity() {
                         pendingRoute = null
                     }
                 }
+                val resolvedStartDestination = startDestination ?: return@RecordMasterTheme
                 NavHost(
                     modifier = Modifier.background(MaterialTheme.colorScheme.surface),
                     navController = navController, startDestination = resolvedStartDestination,
@@ -301,6 +303,12 @@ class MainActivity : ComponentActivity() {
                         snackbarHostState = snackbarHostState,
                         onRerunAnnouncement = { rerunAnnouncement() },
                     ) }
+                    composable("SettingsAppName") {
+                        AppNameSettingsPage(
+                            navController = navController,
+                            snackbarHostState = snackbarHostState
+                        )
+                    }
                     composable("SettingsAppLooks") { AppLooksSettingsPage(
                         navController = navController,
                         currentTheme = themeMode,
@@ -613,7 +621,7 @@ class MainActivity : ComponentActivity() {
         true
     }
 
-    companion object {
+    private companion object {
         const val ROUTE_HOME = "homePage"
         const val ROUTE_ONBOARDING = "onboarding"
         /** Must match the `composable("record")` route in [setContent]. */
@@ -625,6 +633,7 @@ class MainActivity : ComponentActivity() {
         const val ACTION_AUTOMATION_DISABLED_TIP = "com.flambo.recorder.ACTION_AUTOMATION_DISABLED_TIP"
     }
 }
+
 
 
 

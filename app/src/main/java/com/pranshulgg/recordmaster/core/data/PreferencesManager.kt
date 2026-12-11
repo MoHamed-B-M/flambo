@@ -1,12 +1,15 @@
 package com.pranshulgg.recordmaster.core.data
 
+import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.pranshulgg.recordmaster.R
 import com.pranshulgg.recordmaster.core.domain.AnimationSpeed
 import com.pranshulgg.recordmaster.core.domain.AutoSaveInterval
 import com.pranshulgg.recordmaster.core.domain.MicrophoneInput
@@ -25,10 +28,16 @@ private val Context.recordMasterDataStore by preferencesDataStore(name = "record
  * [com.pranshulgg.recordmaster.helpers.PreferencesHelper] so RecordMaster's
  * existing appearance settings remain the single source of truth.
  */
+enum class AppName(val labelRes: Int) {
+    FLAMBO(R.string.app_name),
+    RECORDER(R.string.recorder_app_name)
+}
+
 class PreferencesManager(private val context: Context) {
 
     private object Keys {
         val QUALITY = stringPreferencesKey("quality")
+        val APP_NAME = stringPreferencesKey("app_name")
         val RECORDING_FORMAT = stringPreferencesKey("recording_format")
         val STEREO_RECORDING = booleanPreferencesKey("stereo_recording")
         val MICROPHONE_INPUT_ID = stringPreferencesKey("microphone_input_id")
@@ -376,6 +385,58 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun setSttImportedModelsJson(json: String) {
         context.recordMasterDataStore.edit { it[Keys.STT_IMPORTED_MODELS] = json }
+    }
+
+    // ---- App name / launcher ----
+
+    val appNameFlow: Flow<AppName> =
+        context.recordMasterDataStore.data.map { prefs ->
+            prefs[Keys.APP_NAME]?.let { AppName.valueOf(it) } ?: AppName.FLAMBO
+        }
+
+    suspend fun appName(): AppName =
+        context.recordMasterDataStore.data.map { prefs ->
+            prefs[Keys.APP_NAME]?.let { AppName.valueOf(it) } ?: AppName.FLAMBO
+        }.first()
+
+    suspend fun setAppName(appName: AppName) {
+        context.recordMasterDataStore.edit { it[Keys.APP_NAME] = appName.name }
+    }
+
+    /**
+     * Enables/disables the launcher activity aliases to change the app name shown in the launcher.
+     * @param useRecorderName true to show "Recorder", false to show "Flambo"
+     */
+    fun updateAppName(useRecorderName: Boolean) {
+        val pm = context.packageManager
+        val flamboAlias = ComponentName(context, "com.pranshulgg.recordmaster.AliasFlambo")
+        val recorderAlias = ComponentName(context, "com.pranshulgg.recordmaster.AliasRecorder")
+
+        if (useRecorderName) {
+            // Enable Recorder alias, disable Flambo alias
+            pm.setComponentEnabledSetting(
+                recorderAlias,
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP
+            )
+            pm.setComponentEnabledSetting(
+                flamboAlias,
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                PackageManager.DONT_KILL_APP
+            )
+        } else {
+            // Enable Flambo alias, disable Recorder alias
+            pm.setComponentEnabledSetting(
+                flamboAlias,
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP
+            )
+            pm.setComponentEnabledSetting(
+                recorderAlias,
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                PackageManager.DONT_KILL_APP
+            )
+        }
     }
 
     companion object {

@@ -261,7 +261,6 @@ class MainActivity : ComponentActivity() {
                         pendingRoute = null
                     }
                 }
-                val resolvedStartDestination = startDestination ?: return@RecordMasterTheme
                 NavHost(
                     modifier = Modifier.background(MaterialTheme.colorScheme.surface),
                     navController = navController, startDestination = resolvedStartDestination,
@@ -621,7 +620,7 @@ class MainActivity : ComponentActivity() {
         true
     }
 
-    private companion object {
+    companion object {
         const val ROUTE_HOME = "homePage"
         const val ROUTE_ONBOARDING = "onboarding"
         /** Must match the `composable("record")` route in [setContent]. */

@@ -637,6 +637,11 @@ fun HomeScreen(
                                                 )
                                             }
                                         },
+                                        onSeek = { ms ->
+                                            if (playingPath == file.absolutePath) {
+                                                playback.seekTo(ms)
+                                            }
+                                        },
                                         isGarbage = currentTab == "garbage",
                                         musicDir = musicDir,
                                         onDelete = {
@@ -723,6 +728,11 @@ fun HomeScreen(
                                                 file.absolutePath,
                                                 file.nameWithoutExtension
                                             )
+                                        }
+                                    },
+                                    onSeek = { ms ->
+                                        if (playingPath == file.absolutePath) {
+                                            playback.seekTo(ms)
                                         }
                                     },
                                     isGarbage = currentTab == "garbage",

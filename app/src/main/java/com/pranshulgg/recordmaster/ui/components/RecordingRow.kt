@@ -18,6 +18,11 @@ import android.media.MediaMetadataRetriever
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 import com.pranshulgg.recordmaster.RecordMasterApp
 import com.pranshulgg.recordmaster.core.audio.AudioEnhancer
 import com.pranshulgg.recordmaster.core.audio.EnhanceStrength
@@ -73,6 +78,7 @@ fun RecordingRow(
     isSelected: Boolean = false,
     recording: Recording? = null,
     onMetadataChanged: () -> Unit = {},
+    onSeek: ((Long) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -140,6 +146,20 @@ fun RecordingRow(
     }
     val displayTotal = if (isThisPlaying && currentDurationMillis > 0) currentDurationMillis else fileDurationMillis
 
+    // Scrubbing state: while the user drags the progress bar we show the dragged
+    // position immediately and only commit the seek when the drag ends, so the
+    // player's own position updates don't fight the gesture.
+    var progressWidthPx by remember { mutableIntStateOf(1) }
+    var scrubFraction by remember { mutableStateOf<Float?>(null) }
+    val effectiveDuration = displayTotal.toLong().coerceAtLeast(0L)
+    val canSeek = onSeek != null && effectiveDuration > 0L
+    val shownProgress = (scrubFraction ?: progress).coerceIn(0f, 1f)
+    val shownCurrentMs: Int = if (scrubFraction != null) {
+        (shownProgress * effectiveDuration.toFloat()).roundToInt()
+    } else {
+        displayCurrent
+    }
+
     var menuExpanded by remember { mutableStateOf(false) }
 
     var showRenameDialog by remember { mutableStateOf(false) }
@@ -199,7 +219,7 @@ fun RecordingRow(
                     )
                 Row(
                 ) {
-                    Text(formatMillis(displayCurrent) + " • ",fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), lineHeight = 1.sp )
+                    Text(formatMillis(shownCurrentMs) + " • ",fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), lineHeight = 1.sp )
                     Text(formatMillis(displayTotal),fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), lineHeight = 1.sp )
 
                 }
@@ -239,17 +259,48 @@ fun RecordingRow(
 
             val animatedProgress by
             animateFloatAsState(
-                targetValue = progress.coerceIn(0f, 1f),
+                targetValue = shownProgress,
                 animationSpec = progressSpring(),
                 )
 
-            Column(modifier = Modifier.padding(end = 16.dp)) {
+            // A taller, transparent hit area keeps the thin bar easy to grab.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 16.dp)
+                    .heightIn(min = if (canSeek) 24.dp else 5.dp)
+                    .onSizeChanged { progressWidthPx = it.width.coerceAtLeast(1) }
+                    .pointerInput(canSeek, effectiveDuration, progressWidthPx) {
+                        if (!canSeek) return@pointerInput
+                        fun fractionAt(x: Float): Float =
+                            (x / progressWidthPx.toFloat()).coerceIn(0f, 1f)
+
+                        detectHorizontalDragGestures(
+                            onDragStart = { offset ->
+                                scrubFraction = fractionAt(offset.x)
+                            },
+                            onHorizontalDrag = { change, _ ->
+                                change.consume()
+                                scrubFraction = fractionAt(change.position.x)
+                            },
+                            onDragEnd = {
+                                scrubFraction?.let { fraction ->
+                                    scrubFraction = null
+                                    onSeek?.invoke((fraction * effectiveDuration.toFloat()).roundToLong())
+                                }
+                            },
+                            onDragCancel = {
+                                scrubFraction = null
+                            }
+                        )
+                    },
+                contentAlignment = Alignment.CenterStart
+            ) {
                 if (LocalReducedMotion.current) {
                     LinearProgressIndicator(
                         progress = { animatedProgress },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 6.dp)
                             .height(5.dp),
                     )
                 } else {
@@ -262,7 +313,6 @@ fun RecordingRow(
                         progress = { animatedProgress  },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 6.dp)
                             .height(5.dp),
                         wavelength = 20.dp,
                         // Flat while paused; wavy only while this row is actually playing.
@@ -888,4 +938,6 @@ fun RecordingRow(
         }
     }
 }
+
+
 

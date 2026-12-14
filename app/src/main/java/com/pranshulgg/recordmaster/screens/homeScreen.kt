@@ -119,6 +119,7 @@ fun HomeScreen(
 
     val playbackState by playback.state.collectAsState()
     val recordings by app.repository.observeRecordings().collectAsState(initial = emptyList())
+    val storageTick by app.repository.storageTick.collectAsState(initial = 0)
     val recordingsByPath = remember(recordings) { recordings.associateBy { it.filePath } }
     val reducedMotion = LocalReducedMotion.current
 
@@ -174,11 +175,16 @@ fun HomeScreen(
     var rootDirKey by remember { mutableStateOf(0L) }
     var garbageDirKey by remember { mutableStateOf(0L) }
 
+    // Include the directory path in the key: two different folders can have
+    // identical contents (same names/lastModified), and an empty folder yields
+    // computeDirKey == 0L, which otherwise leaves the previous folder's files on screen.
+    fun folderKey(dir: File): Long = dir.absolutePath.hashCode().toLong() * 31 + computeDirKey(dir)
+
     fun refreshLibrary() {
-        rootDirKey = computeDirKey(musicDir)
-        garbageDirKey = computeDirKey(garbageDir)
+        rootDirKey = folderKey(musicDir)
+        garbageDirKey = folderKey(garbageDir)
         if (!selectedFolderName.isNullOrEmpty()) {
-            selectedFolderKey = computeDirKey(File(musicDir, selectedFolderName!!))
+            selectedFolderKey = folderKey(File(musicDir, selectedFolderName!!))
         }
     }
 
@@ -188,6 +194,12 @@ fun HomeScreen(
     }
 
     LaunchedEffect(recordings) {
+        refreshLibrary()
+    }
+
+    // A completed scan bumps the tick even when no new row was inserted, so the
+    // file-backed list is refreshed after re-selecting a folder too.
+    LaunchedEffect(storageTick) {
         refreshLibrary()
     }
 
@@ -335,7 +347,7 @@ fun HomeScreen(
     LaunchedEffect(selectedFolderName, musicDir.absolutePath) {
         if (!selectedFolderName.isNullOrEmpty()) {
             val folder = File(musicDir, selectedFolderName!!)
-            selectedFolderKey = computeDirKey(folder)
+            selectedFolderKey = folderKey(folder)
         } else {
             selectedFolderKey = 0L
         }
@@ -884,7 +896,7 @@ fun HomeScreen(
                                         scope.launch {
                                             showMessage("Folder \"$name\" created")
                                         }
-                                        rootDirKey = computeDirKey(musicDir)
+                                        rootDirKey = folderKey(musicDir)
                                     } else {
                                         scope.launch {
                                             showMessage("Failed to create folder")
@@ -935,8 +947,8 @@ fun HomeScreen(
                                 }
                                 folderToDeleteName = null
                                 showDeleteFolderDialog = false
-                                rootDirKey = computeDirKey(musicDir)
-                                garbageDirKey = computeDirKey(garbageDir)
+                                rootDirKey = folderKey(musicDir)
+                                garbageDirKey = folderKey(garbageDir)
                                 app.syncStorage()
                                 currentTab = "home"
                             }) { Text("Delete", fontWeight = FontWeight.W600, fontSize = 16.sp) }

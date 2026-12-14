@@ -3,6 +3,7 @@ package com.pranshulgg.recordmaster.core.data
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import androidx.documentfile.provider.DocumentFile
 import com.pranshulgg.recordmaster.core.metadata.MetadataHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -22,7 +23,9 @@ class RecordingRepository(
     private val dao: RecordingDao,
     private val dirProvider: () -> File,
     private val garbageDirProvider: () -> File,
-    private val appContext: Context
+    private val appContext: Context,
+    /** SAF tree URI of the user's selected folder, when it cannot be resolved to a plain File. */
+    private val safFolderUriProvider: (() -> String)? = null
 ) {
     fun observeRecordings(): Flow<List<Recording>> = dao.observeAll()
     fun observeTrash(): Flow<List<Recording>> = dao.observeTrash()
@@ -395,6 +398,42 @@ class RecordingRepository(
                 val path = file.absolutePath
                 if (!known.add(path)) continue
                 if (insertForeignFile(file, path, trashed)) added++
+            }
+
+            // A picked SAF folder is not always resolvable to a plain File path
+            // (SD cards and some providers only expose a document tree). Index
+            // its existing audio files through DocumentFile so re-selecting that
+            // folder brings the previously recorded takes back into the library.
+            val treeUri = runCatching { safFolderUriProvider?.invoke() }.getOrNull().orEmpty()
+            if (treeUri.isNotBlank()) {
+                runCatching {
+                    val tree = DocumentFile.fromTreeUri(appContext, Uri.parse(treeUri)) ?: return@runCatching
+                    tree.listFiles().forEach { doc ->
+                        if (!doc.isFile) return@forEach
+                        val name = doc.name ?: return@forEach
+                        if (name.substringAfterLast('.', "").lowercase() !in AUDIO_EXTENSIONS) return@forEach
+                        if (name.startsWith(TEMP_PREFIX)) return@forEach
+                        if (name.substringBeforeLast('.', name).endsWith(ENHANCED_SUFFIX)) return@forEach
+                        val path = doc.uri.toString()
+                        if (!known.add(path)) return@forEach
+                        val modified = doc.lastModified().takeIf { it > 0 } ?: System.currentTimeMillis()
+                        val durationMs = readDuration(path)
+                        val inserted = runCatching {
+                            dao.insert(
+                                Recording(
+                                    title = name.substringBeforeLast('.', name).ifBlank { "Recording" },
+                                    filePath = path,
+                                    durationMs = durationMs,
+                                    duration = durationMs,
+                                    createdAt = modified,
+                                    quality = "HIGH",
+                                    fileSize = doc.length().takeIf { it > 0 } ?: 0L
+                                )
+                            )
+                        }.isSuccess
+                        if (inserted) added++
+                    }
+                }
             }
 
             for (rec in dao.getAll()) {

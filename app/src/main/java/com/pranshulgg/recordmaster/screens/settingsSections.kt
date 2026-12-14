@@ -458,8 +458,11 @@ fun StorageSettingsSection(
                 if (resolved != null) {
                     app.prefs.setRecordingsFolderUri(uriString)
                     app.recordingsFolderUri = uriString
-                    app.syncStorage()
-                    showMessage("Save folder: ${resolved.absolutePath}")
+                    // Await the scan so takes already in this folder are in the
+                    // database before the user returns to the recordings list.
+                    val indexed = app.indexSelectedFolder()
+                    val suffix = if (indexed > 0) " • imported $indexed existing recordings" else ""
+                    showMessage("Save folder: ${resolved.absolutePath}$suffix")
                 } else {
                     showMessage("Couldn't use this folder. Choose a folder in phone storage.")
                 }
@@ -491,8 +494,9 @@ fun StorageSettingsSection(
                             app.prefs.setRecordingsVolume(volume.id)
                             app.recordingsFolderUri = ""
                             app.storageVolumeId = volume.id
-                            app.syncStorage()
-                            showMessage("Save location: ${volume.label}")
+                            val indexed = app.indexSelectedFolder()
+                            val suffix = if (indexed > 0) " • imported $indexed existing recordings" else ""
+                            showMessage("Save location: ${volume.label}$suffix")
                         }
                     }
                 )
@@ -517,8 +521,9 @@ fun StorageSettingsSection(
                                 app.prefs.setRecordingsVolume(StorageVolumes.ID_DEFAULT)
                                 app.recordingsFolderUri = ""
                                 app.storageVolumeId = StorageVolumes.ID_DEFAULT
-                                app.syncStorage()
-                                showMessage("Using default Recorder folder")
+                                val indexed = app.indexSelectedFolder()
+                                val suffix = if (indexed > 0) " • imported $indexed existing recordings" else ""
+                                showMessage("Using default Recorder folder$suffix")
                             }
                         }
                     )

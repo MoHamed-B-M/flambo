@@ -1,3 +1,9 @@
+# Flambo 2.0.2 (unreleased)
+
+## What's fixed
+
+- **Key Mapper / automation shortcuts:** Fixed shortcuts failing to open with "error opening this app shortcut" after the launcher app name change. Automation shortcuts now resolve correctly again.
+
 # Flambo 2.0.1
 
 ## What's new

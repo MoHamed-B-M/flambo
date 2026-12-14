@@ -7,19 +7,24 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -49,8 +54,11 @@ import com.pranshulgg.recordmaster.core.playback.ReviewController
 import com.pranshulgg.recordmaster.core.record.PauseReason
 import com.pranshulgg.recordmaster.ui.components.ConfirmDialog
 import com.pranshulgg.recordmaster.ui.components.Symbol
+import com.pranshulgg.recordmaster.ui.expressive.ExpressiveMotion
 import com.pranshulgg.recordmaster.ui.expressive.LocalReducedMotion
+import com.pranshulgg.recordmaster.ui.expressive.pressSpring
 import com.pranshulgg.recordmaster.ui.expressive.standardSpring
+import com.pranshulgg.recordmaster.ui.expressive.tapFeedbackDurationMillis
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -803,11 +811,82 @@ private fun ReviewControls(
 }
 
 @Composable
+private fun ExpressiveActionButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    containerColor: androidx.compose.ui.graphics.Color,
+    contentColor: androidx.compose.ui.graphics.Color,
+    height: androidx.compose.ui.unit.Dp = 56.dp,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    var tapGeneration by remember { mutableIntStateOf(0) }
+    var tapped by remember { mutableStateOf(false) }
+    val reducedMotion = LocalReducedMotion.current
+    val tapFeedbackMillis = tapFeedbackDurationMillis()
+    LaunchedEffect(tapGeneration) {
+        if (tapGeneration > 0 && !reducedMotion) {
+            tapped = true
+            delay(tapFeedbackMillis)
+            tapped = false
+        }
+    }
+    val visualPressed = pressed || tapped
+    val restCorner = height / 2
+    val pressedCorner = (height / 2 - 8.dp).coerceAtLeast(0.dp)
+    val cornerRadius by animateDpAsState(
+        targetValue = if (visualPressed && enabled) pressedCorner else restCorner,
+        animationSpec = standardSpring(),
+        label = "expressive button corner radius",
+    )
+    val contentScale by animateFloatAsState(
+        targetValue = ExpressiveMotion.pressScale(visualPressed, enabled),
+        animationSpec = pressSpring(),
+        label = "expressive button content scale",
+    )
+    val extraPadding by animateDpAsState(
+        targetValue = if (visualPressed && enabled) 16.dp else 0.dp,
+        animationSpec = standardSpring(),
+        label = "expressive button horizontal padding",
+    )
+
+    Button(
+        onClick = {
+            tapGeneration++
+            onClick()
+        },
+        enabled = enabled,
+        shape = RoundedCornerShape(cornerRadius),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = containerColor,
+            contentColor = contentColor,
+        ),
+        interactionSource = interactionSource,
+        contentPadding = PaddingValues(horizontal = 24.dp + extraPadding, vertical = 12.dp),
+        modifier = modifier
+            .height(height)
+            .fillMaxWidth(),
+    ) {
+        Box(
+            modifier = Modifier.graphicsLayer {
+                scaleX = contentScale
+                scaleY = contentScale
+            },
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
 private fun ResumeActionButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
-    FilledTonalButton(
+    ExpressiveActionButton(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 64.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+        modifier = modifier.heightIn(min = 56.dp),
+        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
     ) {
         ReviewActionButtonContent(R.drawable.fiber_manual_record_24px, "Resume recording")
     }
@@ -815,10 +894,11 @@ private fun ResumeActionButton(modifier: Modifier = Modifier, onClick: () -> Uni
 
 @Composable
 private fun SaveActionButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Button(
+    ExpressiveActionButton(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 64.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+        modifier = modifier.heightIn(min = 56.dp),
+        containerColor = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
     ) {
         ReviewActionButtonContent(R.drawable.check, "Save & exit")
     }

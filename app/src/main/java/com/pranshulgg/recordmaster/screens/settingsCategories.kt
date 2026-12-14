@@ -642,3 +642,21 @@ fun SpeechSettingsPage(
         )
     }
 }
+
+@Composable
+fun AppNameSettingsPage(
+    navController: NavController,
+    snackbarHostState: SnackbarHostState
+) {
+    val app = LocalContext.current.applicationContext as RecordMasterApp
+    val scope = rememberCoroutineScope()
+    val showMessage = snackbarMessenger(snackbarHostState)
+
+    SettingsDetailPage("App name", navController, snackbarHostState) {
+        AppNameSettingsSection(
+            app = app,
+            scope = scope,
+            showMessage = showMessage
+        )
+    }
+}

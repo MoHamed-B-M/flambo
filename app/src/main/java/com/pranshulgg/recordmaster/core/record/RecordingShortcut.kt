@@ -33,14 +33,14 @@ object RecordingShortcut {
     const val EXTRA_ACTION = "com.flambo.recorder.EXTRA_SHORTCUT_ACTION"
 
     fun startIntent(context: Context): Intent =
-        Intent(context, MainActivity::class.java).apply {
-            action = ACTION_START_RECORDING
+        Intent(ACTION_START_RECORDING).apply {
+            setPackage(context.packageName)
             addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
 
     fun pauseIntent(context: Context): Intent =
-        Intent(context, MainActivity::class.java).apply {
-            action = ACTION_PAUSE_RECORDING
+        Intent(ACTION_PAUSE_RECORDING).apply {
+            setPackage(context.packageName)
             addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
 
@@ -82,3 +82,4 @@ object RecordingShortcut {
         }
     }
 }
+

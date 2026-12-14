@@ -4,6 +4,7 @@
 
 - **Key Mapper / automation shortcuts:** Fixed shortcuts failing to open with "error opening this app shortcut" after the launcher app name change. Automation shortcuts now resolve correctly again.
 - **Homepage playback scrubbing:** You can now drag the progress bar on a recording card to seek while it's playing, with the position updating live as you drag.
+- **Previously recorded files in a selected folder:** Choosing a default recording folder now immediately scans that folder (including SAF document trees) and imports existing audio files, so older recordings show up again in the library.
 
 # Flambo 2.0.1
 

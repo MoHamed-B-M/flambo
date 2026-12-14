@@ -49,7 +49,15 @@ class RecordMasterApp : Application() {
             dao = database.recordingDao(),
             dirProvider = { recordingsDir() },
             garbageDirProvider = { garbageDir() },
-            appContext = this
+            appContext = this,
+            // Only use document-tree indexing when the picked folder has no
+            // plain File path; otherwise the File-based scan already covers it
+            // and indexing the same file twice would create duplicate rows.
+            safFolderUriProvider = {
+                if (recordingsFolderUri.isNotBlank() &&
+                    StorageVolumes.resolveTreeUriToDir(this, recordingsFolderUri) == null
+                ) recordingsFolderUri else ""
+            }
         )
     }
 
@@ -95,10 +103,18 @@ class RecordMasterApp : Application() {
 
     /** Re-scan storage (returning from a file manager, volume change, …). */
     fun syncStorage() {
-        appScope.launch {
-            runCatching { repository.syncExternalFiles() }
-            runCatching { armStorageWatcher() }
-        }
+        appScope.launch { indexSelectedFolder() }
+    }
+
+    /**
+     * Awaitable version used by folder selection: index every existing audio
+     * file in the newly selected folder before the UI reports success, and
+     * re-arm the watcher for that folder.
+     */
+    suspend fun indexSelectedFolder(): Int {
+        val indexed = runCatching { repository.syncExternalFiles() }.getOrDefault(0)
+        runCatching { armStorageWatcher() }
+        return indexed
     }
 
     @Synchronized

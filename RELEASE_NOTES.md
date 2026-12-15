@@ -1,4 +1,4 @@
-# Flambo 2.0.2 (unreleased)
+# Flambo 2.0.2
 
 ## What's fixed
 

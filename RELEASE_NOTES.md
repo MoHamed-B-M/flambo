@@ -9,6 +9,7 @@
 - **Empty Recently deleted:** Added an "Empty trash" action in Recently deleted, with confirmation, to permanently remove all trashed recordings at once.
 
 - **Simpler file naming:** File naming settings now use clear presets (Default `User_001`, Date + time, or Custom prefix) with a live filename preview, replacing the confusing prefix/pattern combo.
+- **Build/tooling security update:** Updated the Gradle wrapper to 8.14.4 to pick up patched Gradle tooling dependencies.
 
 # Flambo 2.0.1
 

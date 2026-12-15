@@ -8,6 +8,8 @@
 - **Faster recording open:** Opening a recording no longer shows a blocking loading spinner; the player appears immediately while waveform details load in the background.
 - **Empty Recently deleted:** Added an "Empty trash" action in Recently deleted, with confirmation, to permanently remove all trashed recordings at once.
 
+- **Simpler file naming:** File naming settings now use clear presets (Default `User_001`, Date + time, or Custom prefix) with a live filename preview, replacing the confusing prefix/pattern combo.
+
 # Flambo 2.0.1
 
 ## What's new

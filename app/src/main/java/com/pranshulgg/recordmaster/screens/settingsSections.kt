@@ -180,7 +180,7 @@ fun RecordingSettingsSection(
         ?: MicrophoneInput.DEFAULT
 
     SettingSection(
-        tiles = listOf(
+        tiles = listOfNotNull(
             SettingTile.DialogOptionTile(
                 leading = { SettingsTileIcon(R.drawable.graphic_eq_24px) },
                 title = "Recording quality",
@@ -246,35 +246,72 @@ fun RecordingSettingsSection(
                     }
                 }
             ),
-            SettingTile.DialogTextFieldTile(
+            SettingTile.DialogOptionTile(
                 leading = { SettingsTileIcon(R.drawable.notes_24px) },
-                title = "Recording name prefix",
-                description = "Used by {prefix} in the file naming pattern",
-                placeholderTextField = PreferencesManager.DEFAULT_PREFIX,
-                placeholder = prefix.ifBlank { PreferencesManager.DEFAULT_PREFIX },
-                initialText = prefix,
-                onTextSubmitted = { newPrefix ->
+                title = "File naming",
+                description = fileNamingModeLabel(prefix, namePattern),
+                dialogTitle = "File naming",
+                options = listOf(
+                    "Default (User_001)",
+                    "Date + time",
+                    "Custom prefix"
+                ).let { base ->
+                    val current = fileNamingModeLabel(prefix, namePattern)
+                    if (current == "Custom pattern (current)") base + current else base
+                },
+                selectedOption = fileNamingModeLabel(prefix, namePattern),
+                onOptionSelected = { selected ->
                     scope.launch {
-                        app.prefs.setRecordingPrefix(newPrefix.ifBlank { PreferencesManager.DEFAULT_PREFIX })
+                        when (selected) {
+                            "Date + time" -> {
+                                app.prefs.setRecordingNamePattern("{date}_{time}")
+                                showMessage("File naming: Date + time")
+                            }
+                            "Custom prefix" -> {
+                                app.prefs.setRecordingNamePattern(PreferencesManager.DEFAULT_NAME_PATTERN)
+                                showMessage("File naming: Custom prefix")
+                            }
+                            "Custom pattern (current)" -> {
+                                showMessage("Current custom pattern kept")
+                            }
+                            else -> {
+                                app.prefs.setRecordingPrefix(PreferencesManager.DEFAULT_PREFIX)
+                                app.prefs.setRecordingNamePattern(PreferencesManager.DEFAULT_NAME_PATTERN)
+                                showMessage("File naming: Default")
+                            }
+                        }
                     }
                 }
             ),
-            SettingTile.DialogTextFieldTile(
-                leading = { SettingsTileIcon(R.drawable.notes_24px) },
-                title = "File naming pattern",
-                description = namePattern.ifBlank { PreferencesManager.DEFAULT_NAME_PATTERN },
-                placeholderTextField = PreferencesManager.DEFAULT_NAME_PATTERN,
-                placeholder = PreferencesManager.DEFAULT_NAME_PATTERN,
-                initialText = namePattern,
-                dialogSupportingText = "Use variables to name new recordings. Available: {date}, {time}, {datetime}, {year}, {month}, {day}, {weekday}, {timestamp}, {prefix}, {counter}, {custom_name}. Example: {date}_{time}_{custom_name}",
-                onTextSubmitted = { newPattern ->
-                    scope.launch {
-                        app.prefs.setRecordingNamePattern(
-                            newPattern.ifBlank { PreferencesManager.DEFAULT_NAME_PATTERN }
-                        )
-                        showMessage("File naming pattern updated")
-                    }
-                }
+            run {
+                val mode = fileNamingModeLabel(prefix, namePattern)
+                val showPrefix = mode == "Custom prefix" ||
+                    (mode == "Custom pattern (current)" && namePattern.contains("{prefix}", ignoreCase = true))
+                if (showPrefix) {
+                    SettingTile.DialogTextFieldTile(
+                        leading = { SettingsTileIcon(R.drawable.notes_24px) },
+                        title = "Custom prefix",
+                        description = prefix.ifBlank { PreferencesManager.DEFAULT_PREFIX },
+                        placeholderTextField = PreferencesManager.DEFAULT_PREFIX,
+                        placeholder = prefix.ifBlank { PreferencesManager.DEFAULT_PREFIX },
+                        initialText = prefix,
+                        dialogSupportingText = "Used as the start of new recording names. Example: Meeting becomes Meeting_001.",
+                        onTextSubmitted = { newPrefix ->
+                            scope.launch {
+                                app.prefs.setRecordingPrefix(newPrefix.ifBlank { PreferencesManager.DEFAULT_PREFIX })
+                                if (mode == "Custom prefix") {
+                                    app.prefs.setRecordingNamePattern(PreferencesManager.DEFAULT_NAME_PATTERN)
+                                }
+                                showMessage("Custom prefix updated")
+                            }
+                        }
+                    )
+                } else null
+            },
+            SettingTile.TextTile(
+                leading = { SettingsTileIcon(R.drawable.info_24px) },
+                title = "Filename preview",
+                description = previewRecordingFileName(prefix, namePattern, format.extension)
             )
         )
     )
@@ -428,6 +465,47 @@ fun AutomationSettingsSection(
             )
         )
     )
+}
+
+private fun fileNamingModeLabel(prefix: String, pattern: String): String {
+    val normalizedPattern = pattern.ifBlank { PreferencesManager.DEFAULT_NAME_PATTERN }
+    val normalizedPrefix = prefix.ifBlank { PreferencesManager.DEFAULT_PREFIX }
+    return when {
+        normalizedPattern.equals("{date}_{time}", ignoreCase = true) -> "Date + time"
+        normalizedPattern.equals(PreferencesManager.DEFAULT_NAME_PATTERN, ignoreCase = true) &&
+            normalizedPrefix == PreferencesManager.DEFAULT_PREFIX -> "Default (User_001)"
+        normalizedPattern.equals(PreferencesManager.DEFAULT_NAME_PATTERN, ignoreCase = true) -> "Custom prefix"
+        else -> "Custom pattern (current)"
+    }
+}
+
+private fun previewRecordingFileName(prefix: String, pattern: String, extension: String = "m4a"): String {
+    val normalizedPattern = pattern.ifBlank { PreferencesManager.DEFAULT_NAME_PATTERN }
+    val normalizedPrefix = prefix.ifBlank { PreferencesManager.DEFAULT_PREFIX }
+    val now = java.util.Date()
+    fun fmt(p: String) = java.text.SimpleDateFormat(p, java.util.Locale.US).format(now)
+    var out = normalizedPattern
+    val replacements = linkedMapOf(
+        "{prefix}" to normalizedPrefix,
+        "{custom_name}" to "",
+        "{custom}" to "",
+        "{datetime}" to fmt("yyyy-MM-dd_HH-mm-ss"),
+        "{date}" to fmt("yyyy-MM-dd"),
+        "{time}" to fmt("HH-mm-ss"),
+        "{year}" to fmt("yyyy"),
+        "{month}" to fmt("MM"),
+        "{day}" to fmt("dd"),
+        "{weekday}" to fmt("EEE"),
+        "{timestamp}" to (now.time / 1000L).toString(),
+        "{counter}" to "001"
+    )
+    replacements.forEach { (key, value) ->
+        out = out.replace(key, value, ignoreCase = true)
+    }
+    out = out.replace(Regex("[-_ ]{2,}"), "_").trim('_', '-', ' ', '.')
+    val safe = out.replace(Regex("[/\\\\:*?\"<>|]"), "_").trim().take(80).ifBlank { "Recording" }
+    val ext = extension.trim().trimStart('.').ifBlank { "m4a" }
+    return "$safe.$ext"
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)

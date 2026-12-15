@@ -121,7 +121,8 @@ fun PlayRecordingScreen(
     val maxVisibleBars = 120
 
     val staticAmpsState = remember { mutableStateOf<FloatArray?>(null) }
-    var isComputing by remember { mutableStateOf(false) }
+    // Background waveform decode: UI renders immediately with a placeholder
+    // waveform and swaps in real peaks when ready (no blocking overlay).
     // Restart only when real stored peaks arrive. A Room row with blank peaks
     // (the normal initial emission) must not cancel an in-flight computation.
     val storedPeaksKey = recording?.amplitudePeaks?.takeIf { it.isNotBlank() }
@@ -130,50 +131,106 @@ fun PlayRecordingScreen(
         app.syncStorage()
     }
 
-    LaunchedEffect(filePath, storedPeaksKey) {
-        val stored = recording?.peakList.orEmpty()
-        if (stored.isNotEmpty()) {
-            staticAmpsState.value = stored.toFloatArray()
-            return@LaunchedEffect
-        }
-        isComputing = true
-        try {
-            val amps = withContext(Dispatchers.IO) {
-                computePeaksFromAudioFile(file.absolutePath, requestedBarCount)
+    LaunchedEffect(filePath, storedPeaksKey, recording?.id) {
+        val rec = recording
+        val storedPeaks = rec?.peakList.orEmpty()
+        val storedDurationMs = rec?.durationMs?.takeIf { it > 0L } ?: 0L
+        if (storedPeaks.isNotEmpty()) {
+            staticAmpsState.value = storedPeaks.toFloatArray()
+            if (storedDurationMs > 0L) {
+                storedDuration = storedDurationMs.toInt()
+                return@LaunchedEffect
             }
-            staticAmpsState.value = amps
-        } catch (e: CancellationException) {
-            // The screen left composition or the effect key changed. This is
-            // not a waveform failure and must not surface a snackbar.
-            throw e
-        } catch (e: Exception) {
-            staticAmpsState.value = null
-            launch {
-                snackbarHostState.showSnackbar("Waveform compute failed: ${e.message}")
-            }
-        } finally {
-            isComputing = false
-        }
-    }
-
-    LaunchedEffect(filePath, recording?.durationMs) {
-        val fromDb = recording?.durationMs ?: 0L
-        if (fromDb > 0) {
-            storedDuration = fromDb.toInt()
-            return@LaunchedEffect
-        }
-        try {
+            // Peaks exist but duration metadata is missing: read it in background.
             val durationFromFile = withContext(Dispatchers.IO) {
-                val retriever = MediaMetadataRetriever()
-                retriever.setDataSource(file.absolutePath)
-                val durStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                retriever.release()
-                durStr?.toIntOrNull()
+                runCatching {
+                    val retriever = MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(file.absolutePath)
+                        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                            ?.toIntOrNull()
+                    } finally {
+                        runCatching { retriever.release() }
+                    }
+                }.getOrNull()
             }
-            if (durationFromFile != null) storedDuration = durationFromFile
+            if (durationFromFile != null && durationFromFile > 0) {
+                storedDuration = durationFromFile
+                val target = rec ?: app.repository.getByPath(filePath)
+                if (target != null && (target.durationMs <= 0L || target.duration <= 0L)) {
+                    runCatching {
+                        app.repository.update(
+                            target.copy(
+                                durationMs = durationFromFile.toLong(),
+                                duration = durationFromFile.toLong()
+                            )
+                        )
+                    }
+                }
+            }
+            return@LaunchedEffect
+        }
+
+        // Render the player immediately with a placeholder waveform, then compute
+        // real peaks/duration in the background and cache them for instant re-opens.
+        try {
+            val (amps, durationFromFile) = withContext(Dispatchers.IO) {
+                val computedAmps = runCatching {
+                    computePeaksFromAudioFile(file.absolutePath, requestedBarCount)
+                }.getOrNull()
+                val resolvedDuration = if (storedDurationMs > 0L) {
+                    storedDurationMs.toInt()
+                } else {
+                    runCatching {
+                        val retriever = MediaMetadataRetriever()
+                        try {
+                            retriever.setDataSource(file.absolutePath)
+                            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                                ?.toIntOrNull()
+                        } finally {
+                            runCatching { retriever.release() }
+                        }
+                    }.getOrNull()
+                }
+                computedAmps to resolvedDuration
+            }
+
+            if (amps != null) staticAmpsState.value = amps
+            if (durationFromFile != null && durationFromFile > 0) storedDuration = durationFromFile
+
+            // Persist for the next open; wait briefly for sync to index the row.
+            var row = rec ?: app.repository.getByPath(filePath)
+            if (row == null) {
+                repeat(4) {
+                    delay(250)
+                    row = app.repository.getByPath(filePath)
+                    if (row != null) return@repeat
+                }
+            }
+            val target = row
+            if (target != null) {
+                val needsPeaks = amps != null && target.amplitudePeaks.isBlank()
+                val resolvedDuration = durationFromFile?.toLong()?.takeIf { it > 0L }
+                val needsDuration =
+                    resolvedDuration != null && (target.durationMs <= 0L || target.duration <= 0L)
+                if (needsPeaks || needsDuration) {
+                    val updated = target.copy(
+                        amplitudePeaks = if (needsPeaks) {
+                            amps.joinToString(",") { value -> value.toString() }
+                        } else {
+                            target.amplitudePeaks
+                        },
+                        durationMs = if (needsDuration) resolvedDuration else target.durationMs,
+                        duration = if (needsDuration) resolvedDuration else target.duration
+                    )
+                    runCatching { app.repository.update(updated) }
+                }
+            }
         } catch (e: CancellationException) {
+            // Leaving the screen / effect restart is normal; don't show an error.
             throw e
         } catch (_: Exception) {
+            // Keep the placeholder waveform; the player remains usable.
         }
     }
 
@@ -319,16 +376,7 @@ fun PlayRecordingScreen(
                     isUserSeeking = isUserSeeking
                 )
 
-                if (isComputing) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier.matchParentSize(),
-                    ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                            LoadingIndicator()
-                        }
-                    }
-                }
+
             }
 
             val interactionSource = remember { MutableInteractionSource() }

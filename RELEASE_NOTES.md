@@ -1,3 +1,16 @@
+# Flambo 2.0.2
+
+## What's fixed
+
+- **Key Mapper / automation shortcuts:** Fixed shortcuts failing to open with "error opening this app shortcut" after the launcher app name change. Automation shortcuts now resolve correctly again.
+- **Homepage playback scrubbing:** You can now drag the progress bar on a recording card to seek while it's playing, with the position updating live as you drag.
+- **Previously recorded files in a selected folder:** Choosing a default recording folder now immediately scans that folder (including SAF document trees) and imports existing audio files, so older recordings show up again in the library.
+- **Faster recording open:** Opening a recording no longer shows a blocking loading spinner; the player appears immediately while waveform details load in the background.
+- **Empty Recently deleted:** Added an "Empty trash" action in Recently deleted, with confirmation, to permanently remove all trashed recordings at once.
+
+- **Simpler file naming:** File naming settings now use clear presets (Default `User_001`, Date + time, or Custom prefix) with a live filename preview, replacing the confusing prefix/pattern combo.
+- **Build/tooling security update:** Updated the Gradle wrapper to 8.14.4 to pick up patched Gradle tooling dependencies.
+
 # Flambo 2.0.1
 
 ## What's new
@@ -5,3 +18,4 @@
 - **Choose your app name:** You can now pick **Flambo** or **Recorder** as the name shown on your home screen. Change it in **Settings > Appearance > App name**.
 - **Refreshed paused-recording buttons:** **Resume recording** and **Save & exit** now have a fresh, expressive look with a smoother press animation.
 - **Launcher name update note:** After changing the app name, your home screen may take a moment to show the new name.
+

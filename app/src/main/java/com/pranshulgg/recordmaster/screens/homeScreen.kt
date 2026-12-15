@@ -119,6 +119,7 @@ fun HomeScreen(
 
     val playbackState by playback.state.collectAsState()
     val recordings by app.repository.observeRecordings().collectAsState(initial = emptyList())
+    val storageTick by app.repository.storageTick.collectAsState(initial = 0)
     val recordingsByPath = remember(recordings) { recordings.associateBy { it.filePath } }
     val reducedMotion = LocalReducedMotion.current
 
@@ -173,12 +174,20 @@ fun HomeScreen(
 
     var rootDirKey by remember { mutableStateOf(0L) }
     var garbageDirKey by remember { mutableStateOf(0L) }
+    val hasTrashItems by remember(garbageDirKey) {
+        mutableStateOf((garbageDir.listFiles() ?: emptyArray()).any { it.isFile })
+    }
+
+    // Include the directory path in the key: two different folders can have
+    // identical contents (same names/lastModified), and an empty folder yields
+    // computeDirKey == 0L, which otherwise leaves the previous folder's files on screen.
+    fun folderKey(dir: File): Long = dir.absolutePath.hashCode().toLong() * 31 + computeDirKey(dir)
 
     fun refreshLibrary() {
-        rootDirKey = computeDirKey(musicDir)
-        garbageDirKey = computeDirKey(garbageDir)
+        rootDirKey = folderKey(musicDir)
+        garbageDirKey = folderKey(garbageDir)
         if (!selectedFolderName.isNullOrEmpty()) {
-            selectedFolderKey = computeDirKey(File(musicDir, selectedFolderName!!))
+            selectedFolderKey = folderKey(File(musicDir, selectedFolderName!!))
         }
     }
 
@@ -191,12 +200,19 @@ fun HomeScreen(
         refreshLibrary()
     }
 
+    // A completed scan bumps the tick even when no new row was inserted, so the
+    // file-backed list is refreshed after re-selecting a folder too.
+    LaunchedEffect(storageTick) {
+        refreshLibrary()
+    }
+
     fun toggleSelection(path: String) {
         selectedPaths = if (selectedPaths.contains(path)) selectedPaths - path else selectedPaths + path
     }
     var showGarbageConfirmDeleteSelectedDialog by remember { mutableStateOf(false) }
     var showGarbageConfirmDeleteDialog by remember { mutableStateOf(false) }
     var filePendingDelete by remember { mutableStateOf<File?>(null) }
+    var showEmptyTrashDialog by remember { mutableStateOf(false) }
 
 
     fun shareSelected() {
@@ -328,6 +344,34 @@ fun HomeScreen(
         )
     }
 
+    if (showEmptyTrashDialog) {
+        ConfirmDialog(
+            title = "Empty Recently deleted?",
+            message = "This will permanently delete all recordings in Recently deleted. This action cannot be undone.",
+            confirmText = "Empty trash",
+            cancelText = "Cancel",
+            holdToConfirm = true,
+            onConfirm = {
+                scope.launch {
+                    val currentPlaying = playbackState.currentPath
+                    if (currentPlaying != null) {
+                        val playingFile = File(currentPlaying)
+                        val inTrash = runCatching {
+                            playingFile.canonicalPath == garbageDir.canonicalPath ||
+                                playingFile.canonicalPath.startsWith(garbageDir.canonicalPath + File.separator)
+                        }.getOrDefault(false)
+                        if (inTrash) playback.stopIfCurrent(currentPlaying)
+                    }
+                    app.repository.emptyTrash()
+                    refreshLibrary()
+                    app.syncStorage()
+                    showMessage("Recently deleted emptied")
+                }
+            },
+            onDismiss = { showEmptyTrashDialog = false }
+        )
+    }
+
     LaunchedEffect(musicDir.absolutePath) {
         refreshLibrary()
     }
@@ -335,7 +379,7 @@ fun HomeScreen(
     LaunchedEffect(selectedFolderName, musicDir.absolutePath) {
         if (!selectedFolderName.isNullOrEmpty()) {
             val folder = File(musicDir, selectedFolderName!!)
-            selectedFolderKey = computeDirKey(folder)
+            selectedFolderKey = folderKey(folder)
         } else {
             selectedFolderKey = 0L
         }
@@ -441,7 +485,12 @@ fun HomeScreen(
                     selectedCount = selectedPaths.size.toString(),
                     sortOrder = sortOrder,
                     activeFilter = activeFilter,
-                    onSortFilterClick = { showSortFilterSheet = true }
+                    onSortFilterClick = { showSortFilterSheet = true },
+                    onEmptyTrash = if (currentTab == "garbage" && hasTrashItems) {
+                        { showEmptyTrashDialog = true }
+                    } else {
+                        null
+                    }
                 )
 
             }
@@ -637,6 +686,11 @@ fun HomeScreen(
                                                 )
                                             }
                                         },
+                                        onSeek = { ms ->
+                                            if (playingPath == file.absolutePath) {
+                                                playback.seekTo(ms)
+                                            }
+                                        },
                                         isGarbage = currentTab == "garbage",
                                         musicDir = musicDir,
                                         onDelete = {
@@ -723,6 +777,11 @@ fun HomeScreen(
                                                 file.absolutePath,
                                                 file.nameWithoutExtension
                                             )
+                                        }
+                                    },
+                                    onSeek = { ms ->
+                                        if (playingPath == file.absolutePath) {
+                                            playback.seekTo(ms)
                                         }
                                     },
                                     isGarbage = currentTab == "garbage",
@@ -874,7 +933,7 @@ fun HomeScreen(
                                         scope.launch {
                                             showMessage("Folder \"$name\" created")
                                         }
-                                        rootDirKey = computeDirKey(musicDir)
+                                        rootDirKey = folderKey(musicDir)
                                     } else {
                                         scope.launch {
                                             showMessage("Failed to create folder")
@@ -925,8 +984,8 @@ fun HomeScreen(
                                 }
                                 folderToDeleteName = null
                                 showDeleteFolderDialog = false
-                                rootDirKey = computeDirKey(musicDir)
-                                garbageDirKey = computeDirKey(garbageDir)
+                                rootDirKey = folderKey(musicDir)
+                                garbageDirKey = folderKey(garbageDir)
                                 app.syncStorage()
                                 currentTab = "home"
                             }) { Text("Delete", fontWeight = FontWeight.W600, fontSize = 16.sp) }
@@ -944,3 +1003,5 @@ fun HomeScreen(
         }
     }
 }
+
+

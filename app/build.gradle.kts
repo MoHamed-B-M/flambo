@@ -47,7 +47,7 @@ android {
         minSdk = 24
         targetSdk = 36
         versionCode = System.getenv("FLAMBO_VERSION_CODE")?.toIntOrNull() ?: 3
-        versionName = System.getenv("FLAMBO_VERSION_NAME") ?: "2.0.1"
+        versionName = System.getenv("FLAMBO_VERSION_NAME") ?: "2.0.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

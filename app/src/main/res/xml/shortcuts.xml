@@ -2,7 +2,7 @@
     <!-- Static launcher shortcuts. Kept to three so that the two dynamic
          shortcuts (start/stop, pause/resume) stay within the launcher's
          five-shortcut budget per activity. -->
-    <shortcut
+        <shortcut
         android:shortcutId="action_record"
         android:enabled="true"
         android:icon="@mipmap/ic_launcher"
@@ -10,10 +10,9 @@
         android:shortcutDisabledMessage="@string/shortcut_toggle_disabled">
         <intent
             android:action="com.flambo.recorder.ACTION_RECORD"
-            android:targetPackage="com.flambo.recorder"
-            android:targetClass="com.pranshulgg.recordmaster.MainActivity" />
+            android:targetPackage="com.flambo.recorder" />
     </shortcut>
-    <shortcut
+        <shortcut
         android:shortcutId="action_pause"
         android:enabled="true"
         android:icon="@mipmap/ic_launcher"
@@ -21,10 +20,9 @@
         android:shortcutDisabledMessage="@string/shortcut_toggle_disabled">
         <intent
             android:action="com.flambo.recorder.ACTION_PAUSE"
-            android:targetPackage="com.flambo.recorder"
-            android:targetClass="com.pranshulgg.recordmaster.MainActivity" />
+            android:targetPackage="com.flambo.recorder" />
     </shortcut>
-    <shortcut
+        <shortcut
         android:shortcutId="action_stop"
         android:enabled="true"
         android:icon="@mipmap/ic_launcher"
@@ -32,7 +30,7 @@
         android:shortcutDisabledMessage="@string/shortcut_toggle_disabled">
         <intent
             android:action="com.flambo.recorder.ACTION_STOP"
-            android:targetPackage="com.flambo.recorder"
-            android:targetClass="com.pranshulgg.recordmaster.MainActivity" />
+            android:targetPackage="com.flambo.recorder" />
     </shortcut>
 </shortcuts>
+

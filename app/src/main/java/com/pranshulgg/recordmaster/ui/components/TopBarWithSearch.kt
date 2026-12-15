@@ -46,7 +46,8 @@ fun TopBarWithSearch(
     selectedCount: String,
     sortOrder: RecordingSort = RecordingSort.DATE_DESC,
     activeFilter: RecordingFilter = RecordingFilter.ALL,
-    onSortFilterClick: (() -> Unit)? = null
+    onSortFilterClick: (() -> Unit)? = null,
+    onEmptyTrash: (() -> Unit)? = null
 ) {
     TopAppBar(
         scrollBehavior = scrollBehavior,
@@ -93,17 +94,26 @@ fun TopBarWithSearch(
             }
 
             if(!isSelecting) {
-            if (currentTab != "home" && currentTab != "garbage") {
-                IconButton(onClick = {
-                    onRequestDeleteFolder(selectedFolderName)
-                }, shapes = IconButtonDefaults.shapes()) {
-                    Symbol(
-                        R.drawable.delete_24px,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                if (currentTab == "garbage") {
+                    if (onEmptyTrash != null) {
+                        IconButton(onClick = onEmptyTrash, shapes = IconButtonDefaults.shapes()) {
+                            Symbol(
+                                R.drawable.delete_forever_24px,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                } else if (currentTab != "home") {
+                    IconButton(onClick = {
+                        onRequestDeleteFolder(selectedFolderName)
+                    }, shapes = IconButtonDefaults.shapes()) {
+                        Symbol(
+                            R.drawable.delete_24px,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
             }
-        }
 
             if(isSelecting){
                 IconButton(onClick = {

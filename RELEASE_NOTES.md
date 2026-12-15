@@ -6,6 +6,7 @@
 - **Homepage playback scrubbing:** You can now drag the progress bar on a recording card to seek while it's playing, with the position updating live as you drag.
 - **Previously recorded files in a selected folder:** Choosing a default recording folder now immediately scans that folder (including SAF document trees) and imports existing audio files, so older recordings show up again in the library.
 - **Faster recording open:** Opening a recording no longer shows a blocking loading spinner; the player appears immediately while waveform details load in the background.
+- **Empty Recently deleted:** Added an "Empty trash" action in Recently deleted, with confirmation, to permanently remove all trashed recordings at once.
 
 # Flambo 2.0.1
 

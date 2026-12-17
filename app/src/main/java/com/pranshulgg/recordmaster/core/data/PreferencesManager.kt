@@ -8,7 +8,9 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.pranshulgg.recordmaster.R
 import com.pranshulgg.recordmaster.core.domain.AnimationSpeed
@@ -21,6 +23,8 @@ import com.pranshulgg.recordmaster.core.domain.RecordingQuality
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
 
 private val Context.recordMasterDataStore by preferencesDataStore(name = "recordmaster_prefs")
 
@@ -68,6 +72,11 @@ class PreferencesManager(private val context: Context) {
         val REMOTE_CONTROL_ENABLED = booleanPreferencesKey("remote_control_enabled")
         val LAST_REMOTE_FETCH_AT = longPreferencesKey("last_remote_fetch_at")
         val LAST_REMOTE_CONFIG_VERSION = stringPreferencesKey("last_remote_config_version")
+        val ACTIVE_REMOTE_CONFIG_JSON = stringPreferencesKey("active_remote_config_json")
+        val ACTIVE_FEATURE_FLAGS_JSON = stringPreferencesKey("active_feature_flags_json")
+        val APPLIED_REMOTE_CONFIG_VERSION = stringPreferencesKey("applied_remote_config_version")
+        val SAFE_BACKUP_ENABLED = booleanPreferencesKey("safe_backup_enabled")
+        val SAFE_BACKUP_LAST_AT = longPreferencesKey("safe_backup_last_at")
     }
 
     // ---- Version / announcements ----
@@ -152,6 +161,55 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun setLastRemoteConfigVersion(version: String) {
         context.recordMasterDataStore.edit { it[Keys.LAST_REMOTE_CONFIG_VERSION] = version }
+    }
+
+    suspend fun activeRemoteConfigJson(): String =
+        context.recordMasterDataStore.data.map {
+            it[Keys.ACTIVE_REMOTE_CONFIG_JSON] ?: ""
+        }.first()
+
+    suspend fun setActiveRemoteConfigJson(json: String) {
+        context.recordMasterDataStore.edit { it[Keys.ACTIVE_REMOTE_CONFIG_JSON] = json }
+    }
+
+    suspend fun activeFeatureFlagsJson(): String =
+        context.recordMasterDataStore.data.map {
+            it[Keys.ACTIVE_FEATURE_FLAGS_JSON] ?: "{}"
+        }.first()
+
+    suspend fun setActiveFeatureFlagsJson(json: String) {
+        context.recordMasterDataStore.edit { it[Keys.ACTIVE_FEATURE_FLAGS_JSON] = json }
+    }
+
+    suspend fun appliedRemoteConfigVersion(): String =
+        context.recordMasterDataStore.data.map {
+            it[Keys.APPLIED_REMOTE_CONFIG_VERSION] ?: ""
+        }.first()
+
+    suspend fun setAppliedRemoteConfigVersion(version: String) {
+        context.recordMasterDataStore.edit { it[Keys.APPLIED_REMOTE_CONFIG_VERSION] = version }
+    }
+
+    /** Safety backup is always on; `false` is ignored so it cannot be disabled. */
+    val safeBackupEnabledFlow: Flow<Boolean> =
+        context.recordMasterDataStore.data.map { it[Keys.SAFE_BACKUP_ENABLED] ?: true }
+
+    suspend fun safeBackupEnabled(): Boolean =
+        context.recordMasterDataStore.data.map {
+            it[Keys.SAFE_BACKUP_ENABLED] ?: true
+        }.first()
+
+    suspend fun setSafeBackupEnabled(enabled: Boolean) {
+        if (enabled) {
+            context.recordMasterDataStore.edit { it[Keys.SAFE_BACKUP_ENABLED] = true }
+        }
+    }
+
+    val safeBackupLastAtFlow: Flow<Long> =
+        context.recordMasterDataStore.data.map { it[Keys.SAFE_BACKUP_LAST_AT] ?: 0L }
+
+    suspend fun setSafeBackupLastAt(timestampMillis: Long) {
+        context.recordMasterDataStore.edit { it[Keys.SAFE_BACKUP_LAST_AT] = timestampMillis }
     }
 
     // ---- Recording ----
@@ -485,6 +543,41 @@ class PreferencesManager(private val context: Context) {
                 PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                 PackageManager.DONT_KILL_APP
             )
+        }
+    }
+
+    /** Serializes the whole DataStore for the safe backup / self-recover flow. */
+    suspend fun exportPreferencesJson(): String {
+        val snapshot = context.recordMasterDataStore.data.first()
+        val root = JSONObject()
+        snapshot.asMap().forEach { (key, value) ->
+            when (value) {
+                is Set<*> -> root.put(key.name, JSONArray(value.map { it.toString() }))
+                else -> root.put(key.name, value)
+            }
+        }
+        return root.toString()
+    }
+
+    /** Restores a DataStore snapshot; used only by Self Recover. */
+    suspend fun importPreferencesJson(json: String) {
+        val root = JSONObject(json)
+        context.recordMasterDataStore.edit { current ->
+            current.clear()
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val name = keys.next()
+                when (val value = root.get(name)) {
+                    is Boolean -> current[booleanPreferencesKey(name)] = value
+                    is String -> current[stringPreferencesKey(name)] = value
+                    is Int -> current[intPreferencesKey(name)] = value
+                    is Long -> current[longPreferencesKey(name)] = value
+                    is Double -> current[floatPreferencesKey(name)] = value.toFloat()
+                    is JSONArray -> current[stringSetPreferencesKey(name)] =
+                        (0 until value.length()).map { value.getString(it) }.toSet()
+                    else -> Unit
+                }
+            }
         }
     }
 

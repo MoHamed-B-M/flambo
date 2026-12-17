@@ -6,8 +6,11 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -23,6 +26,7 @@ import com.pranshulgg.recordmaster.RecordMasterApp
 import com.pranshulgg.recordmaster.core.audio.EnhanceStrength
 import com.pranshulgg.recordmaster.core.data.PreferencesManager
 import com.pranshulgg.recordmaster.core.data.AppName
+import com.pranshulgg.recordmaster.core.data.RemoteConfigJson
 import com.pranshulgg.recordmaster.core.data.StorageVolumes
 import com.pranshulgg.recordmaster.core.domain.AutoSaveInterval
 import com.pranshulgg.recordmaster.core.domain.MicrophoneInput
@@ -41,6 +45,8 @@ import com.pranshulgg.recordmaster.ui.components.SettingsTileIcon
 import com.pranshulgg.recordmaster.utils.formatBytes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 /** Language choices shared by the Settings summary row and the picker dialog. */
@@ -460,6 +466,99 @@ fun AutomationSettingsSection(
                             if (checked) "Automation triggers enabled"
                             else "Automation triggers disabled"
                         )
+                    }
+                }
+            )
+        )
+    )
+}
+
+const val REMOTE_CONTROL_WARNING: String =
+    "This feature is important and powerful: it allows the app to read remote flags, " +
+        "announcements, and small fixes on startup without a full update. However, applying " +
+        "remote changes may occasionally cause small issues. A safe backup is always created " +
+        "before changes are applied, and you can restore it anytime."
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun RemoteControlSettingsSection(
+    app: RecordMasterApp,
+    scope: CoroutineScope,
+    showMessage: suspend (String) -> Unit
+) {
+    val context = LocalContext.current
+    val enabled by app.prefs.remoteControlEnabledFlow.collectAsState(initial = false)
+    val lastFetchAt by app.prefs.lastRemoteFetchAtFlow.collectAsState(initial = 0L)
+    val configVersion by app.prefs.lastRemoteConfigVersionFlow.collectAsState(initial = "")
+    var pendingEnable by remember { mutableStateOf(false) }
+
+    val lastFetchLabel = if (lastFetchAt <= 0L) {
+        "Never"
+    } else {
+        SimpleDateFormat("MMM d, yyyy · HH:mm", Locale.getDefault()).format(Date(lastFetchAt))
+    }
+    val versionLabel = configVersion.ifBlank { "not checked yet" }
+
+    if (pendingEnable) {
+        AlertDialog(
+            onDismissRequest = { pendingEnable = false },
+            title = { Text("Enable remote config?") },
+            text = { Text(REMOTE_CONTROL_WARNING) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingEnable = false
+                        scope.launch {
+                            app.prefs.setRemoteControlEnabled(true)
+                            showMessage("Remote config enabled. Local settings still take priority.")
+                        }
+                    }
+                ) {
+                    Text("Enable")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingEnable = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    SettingSection(
+        title = "Remote control",
+        tiles = listOf(
+            SettingTile.SwitchTile(
+                leading = { SettingsTileIcon(R.drawable.settings_outlined_24px) },
+                title = "Enable Remote Config & Remote Fixes",
+                description = "Read remote flags, announcements, and small fixes on startup",
+                checked = enabled,
+                onCheckedChange = { checked ->
+                    if (checked) {
+                        pendingEnable = true
+                    } else {
+                        scope.launch {
+                            app.prefs.setRemoteControlEnabled(false)
+                            showMessage("Remote config disabled. Local defaults are in use.")
+                        }
+                    }
+                }
+            ),
+            SettingTile.TextTile(
+                leading = { SettingsTileIcon(R.drawable.info_24px) },
+                title = "Important safety notice",
+                description = REMOTE_CONTROL_WARNING
+            ),
+            SettingTile.ActionTile(
+                leading = { SettingsTileIcon(R.drawable.refresh_24px) },
+                title = "Check for remote updates now",
+                description = "Last checked: $lastFetchLabel · Config version: $versionLabel",
+                onClick = {
+                    scope.launch {
+                        val config = RemoteConfigJson.fromAsset(context)
+                        app.prefs.setLastRemoteFetchAt(System.currentTimeMillis())
+                        app.prefs.setLastRemoteConfigVersion(config.configVersion)
+                        showMessage("Remote config checked · version ${config.configVersion}")
                     }
                 }
             )

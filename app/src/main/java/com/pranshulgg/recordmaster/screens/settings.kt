@@ -74,6 +74,7 @@ fun SettingsPage(
     val reduceAnimations by app.prefs.reduceAnimationsFlow.collectAsState(initial = false)
     val animationSpeed by app.prefs.animationSpeedFlow.collectAsState(initial = AnimationSpeed.Default)
     val appName by app.prefs.appNameFlow.collectAsState(initial = AppName.FLAMBO)
+    val remoteControlEnabled by app.prefs.remoteControlEnabledFlow.collectAsState(initial = false)
     val systemReducedMotion = rememberSystemReducedMotion()
 
     // SharedPreferences has no flow. Reading it without `remember` means the
@@ -185,6 +186,23 @@ fun SettingsPage(
                             title = "Auto-backup",
                             description = "Crash recovery \u00B7 ${autoSaveInterval.label}",
                             onClick = { navController.navigate("SettingsReliability") }
+                        )
+                    )
+                )
+            }
+            item {
+                SettingSection(
+                    title = "Advanced",
+                    tiles = listOf(
+                        SettingTile.NavigationTile(
+                            leading = { SettingsTileIcon(R.drawable.settings_outlined_24px) },
+                            title = "Remote control",
+                            description = if (remoteControlEnabled) {
+                                "On · Remote config & fixes allowed"
+                            } else {
+                                "Off · Local defaults only"
+                            },
+                            onClick = { navController.navigate("SettingsRemoteControl") }
                         )
                     )
                 )

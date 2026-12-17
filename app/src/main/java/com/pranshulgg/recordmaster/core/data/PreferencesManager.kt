@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.pranshulgg.recordmaster.R
@@ -64,6 +65,9 @@ class PreferencesManager(private val context: Context) {
         val HAS_SEEN_2_0_ANNOUNCEMENT = booleanPreferencesKey("has_seen_2_0_announcement")
         val HAS_SEEN_ONBOARDING = booleanPreferencesKey("has_seen_onboarding")
         val AUTO_UPDATE_CHECK = booleanPreferencesKey("auto_update_check")
+        val REMOTE_CONTROL_ENABLED = booleanPreferencesKey("remote_control_enabled")
+        val LAST_REMOTE_FETCH_AT = longPreferencesKey("last_remote_fetch_at")
+        val LAST_REMOTE_CONFIG_VERSION = stringPreferencesKey("last_remote_config_version")
     }
 
     // ---- Version / announcements ----
@@ -116,6 +120,38 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun setAutoUpdateCheck(enabled: Boolean) {
         context.recordMasterDataStore.edit { it[Keys.AUTO_UPDATE_CHECK] = enabled }
+    }
+
+    // ---- Remote control ----
+
+    /**
+     * Local opt-in always wins over the remote config's `remoteControlEnabled`
+     * flag. Defaults to false so no remote behavior runs until the user opts in.
+     */
+    val remoteControlEnabledFlow: Flow<Boolean> =
+        context.recordMasterDataStore.data.map { it[Keys.REMOTE_CONTROL_ENABLED] ?: false }
+
+    suspend fun remoteControlEnabled(): Boolean =
+        context.recordMasterDataStore.data.map {
+            it[Keys.REMOTE_CONTROL_ENABLED] ?: false
+        }.first()
+
+    suspend fun setRemoteControlEnabled(enabled: Boolean) {
+        context.recordMasterDataStore.edit { it[Keys.REMOTE_CONTROL_ENABLED] = enabled }
+    }
+
+    val lastRemoteFetchAtFlow: Flow<Long> =
+        context.recordMasterDataStore.data.map { it[Keys.LAST_REMOTE_FETCH_AT] ?: 0L }
+
+    suspend fun setLastRemoteFetchAt(timestampMillis: Long) {
+        context.recordMasterDataStore.edit { it[Keys.LAST_REMOTE_FETCH_AT] = timestampMillis }
+    }
+
+    val lastRemoteConfigVersionFlow: Flow<String> =
+        context.recordMasterDataStore.data.map { it[Keys.LAST_REMOTE_CONFIG_VERSION] ?: "" }
+
+    suspend fun setLastRemoteConfigVersion(version: String) {
+        context.recordMasterDataStore.edit { it[Keys.LAST_REMOTE_CONFIG_VERSION] = version }
     }
 
     // ---- Recording ----

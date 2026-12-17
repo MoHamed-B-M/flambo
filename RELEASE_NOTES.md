@@ -7,6 +7,7 @@
 - **README:** Added an in-action GIF of Flambo 2.0.
 - **Remote config foundation:** Added a `RemoteConfig` schema with optional announcements, a safe disabled-by-default bundled config, and local-setting priority for remote control.
 - **Remote control settings:** Added **Settings > Advanced > Remote control** with an opt-in switch and safety warning, a manual config check, and last fetch/config version details.
+- **Safe remote backup:** Remote changes are now applied only after an automatic backup of local config, active flags, preferences, and the library database into `filesDir/safe_backups/latest_safe`. Backups are always on and remain available when remote control is disabled.
 
 # Flambo 2.0.2 (unreleased)
 

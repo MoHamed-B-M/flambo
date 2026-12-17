@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 
 private val Context.fontPreferencesDataStore by preferencesDataStore(name = "recordmaster_font_prefs")
 
@@ -63,6 +64,32 @@ class FontPreferences(private val context: Context) {
             prefs[Keys.CUSTOM_FONT_NAME] = displayName
             prefs[Keys.CUSTOM_FONT_GENERATION] =
                 (prefs[Keys.CUSTOM_FONT_GENERATION] ?: 0L) + 1
+        }
+    }
+
+    /** Serializes typography prefs for the safe backup. */
+    suspend fun exportJson(): String {
+        val snapshot = context.fontPreferencesDataStore.data.first()
+        val root = JSONObject()
+        snapshot.asMap().forEach { (key, value) -> root.put(key.name, value) }
+        return root.toString()
+    }
+
+    /** Restores typography prefs from a safe backup. */
+    suspend fun importJson(json: String) {
+        val root = JSONObject(json)
+        context.fontPreferencesDataStore.edit { current ->
+            current.clear()
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val name = keys.next()
+                when (val value = root.get(name)) {
+                    is String -> current[stringPreferencesKey(name)] = value
+                    is Int -> current[longPreferencesKey(name)] = value.toLong()
+                    is Long -> current[longPreferencesKey(name)] = value
+                    else -> Unit
+                }
+            }
         }
     }
 }

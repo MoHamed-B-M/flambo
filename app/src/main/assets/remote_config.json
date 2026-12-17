@@ -1,0 +1,14 @@
+{
+  "configVersion": "0",
+  "remoteControlEnabled": false,
+  "featureFlags": {},
+  "announcement": {
+    "id": "",
+    "title": "",
+    "message": "",
+    "buttonText": "",
+    "actionUrl": "",
+    "showOnce": true,
+    "targetAppVersions": null
+  }
+}

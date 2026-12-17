@@ -44,18 +44,18 @@ object PreferencesHelper {
     /** Restores legacy flags from a safe backup. */
     fun importJson(json: String) {
         val root = JSONObject(json)
-        prefs.edit { editor ->
-            editor.clear()
+        prefs.edit {
+            clear()
             val keys = root.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
                 when (val value = root.get(key)) {
-                    is Boolean -> editor.putBoolean(key, value)
-                    is String -> editor.putString(key, value)
-                    is Int -> editor.putInt(key, value)
-                    is Long -> editor.putLong(key, value)
-                    is Double -> editor.putFloat(key, value.toFloat())
-                    is Float -> editor.putFloat(key, value)
+                    is Boolean -> putBoolean(key, value)
+                    is String -> putString(key, value)
+                    is Int -> putInt(key, value)
+                    is Long -> putLong(key, value)
+                    is Double -> putFloat(key, value.toFloat())
+                    is Float -> putFloat(key, value)
                     else -> Unit
                 }
             }

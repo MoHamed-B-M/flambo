@@ -48,6 +48,7 @@ import com.pranshulgg.recordmaster.screens.PolicyPage
 import com.pranshulgg.recordmaster.screens.RecordingScreen
 import com.pranshulgg.recordmaster.screens.RecordingSettingsPage
 import com.pranshulgg.recordmaster.screens.ReliabilitySettingsPage
+import com.pranshulgg.recordmaster.screens.RemoteControlSettingsPage
 import com.pranshulgg.recordmaster.screens.SettingsPage
 import com.pranshulgg.recordmaster.screens.SpeechModelsScreen
 import com.pranshulgg.recordmaster.screens.SpeechSettingsPage
@@ -359,6 +360,12 @@ class MainActivity : ComponentActivity() {
                     }
                     composable("SettingsAutomation") {
                         AutomationSettingsPage(
+                            navController = navController,
+                            snackbarHostState = snackbarHostState
+                        )
+                    }
+                    composable("SettingsRemoteControl") {
+                        RemoteControlSettingsPage(
                             navController = navController,
                             snackbarHostState = snackbarHostState
                         )

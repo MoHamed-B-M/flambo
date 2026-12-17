@@ -6,6 +6,7 @@
 - **Update checks:** **Check for updates** now looks up the latest stable release and opens its GitHub release page instead of pointing to GitHub Actions artifacts.
 - **README:** Added an in-action GIF of Flambo 2.0.
 - **Remote config foundation:** Added a `RemoteConfig` schema with optional announcements, a safe disabled-by-default bundled config, and local-setting priority for remote control.
+- **Remote control settings:** Added **Settings > Advanced > Remote control** with an opt-in switch and safety warning, a manual config check, and last fetch/config version details.
 
 # Flambo 2.0.2 (unreleased)
 

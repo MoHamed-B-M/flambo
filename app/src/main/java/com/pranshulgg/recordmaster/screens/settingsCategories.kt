@@ -592,6 +592,20 @@ fun AutomationSettingsPage(
 }
 
 @Composable
+fun RemoteControlSettingsPage(
+    navController: NavController,
+    snackbarHostState: SnackbarHostState
+) {
+    val app = LocalContext.current.applicationContext as RecordMasterApp
+    val scope = rememberCoroutineScope()
+    val showMessage = snackbarMessenger(snackbarHostState)
+
+    SettingsDetailPage("Remote control", navController, snackbarHostState) {
+        RemoteControlSettingsSection(app = app, scope = scope, showMessage = showMessage)
+    }
+}
+
+@Composable
 fun StorageSettingsPage(
     navController: NavController,
     snackbarHostState: SnackbarHostState

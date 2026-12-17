@@ -1,3 +1,11 @@
+# Flambo 2.0.3 (unreleased)
+
+## What's new
+
+- **Redesigned onboarding:** A dark Material 3 Expressive five-step flow with a welcome screen, privacy & terms summary, community links, permission setup, and an all-set recap. It adds segmented step progress, expressive pill buttons, toggles, and an opt-in automatic update check.
+- **Update checks:** **Check for updates** now looks up the latest stable release and opens its GitHub release page instead of pointing to GitHub Actions artifacts.
+- **README:** Added an in-action GIF of Flambo 2.0.
+
 # Flambo 2.0.2 (unreleased)
 
 ## What's fixed

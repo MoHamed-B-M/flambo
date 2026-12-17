@@ -63,6 +63,7 @@ class PreferencesManager(private val context: Context) {
         val LAST_RUN_VERSION = stringPreferencesKey("last_run_version")
         val HAS_SEEN_2_0_ANNOUNCEMENT = booleanPreferencesKey("has_seen_2_0_announcement")
         val HAS_SEEN_ONBOARDING = booleanPreferencesKey("has_seen_onboarding")
+        val AUTO_UPDATE_CHECK = booleanPreferencesKey("auto_update_check")
     }
 
     // ---- Version / announcements ----
@@ -103,6 +104,18 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun setHasSeenOnboarding(seen: Boolean) {
         context.recordMasterDataStore.edit { it[Keys.HAS_SEEN_ONBOARDING] = seen }
+    }
+
+    // ---- Updates ----
+
+    val autoUpdateCheckFlow: Flow<Boolean> =
+        context.recordMasterDataStore.data.map { it[Keys.AUTO_UPDATE_CHECK] ?: false }
+
+    suspend fun autoUpdateCheck(): Boolean =
+        context.recordMasterDataStore.data.map { it[Keys.AUTO_UPDATE_CHECK] ?: false }.first()
+
+    suspend fun setAutoUpdateCheck(enabled: Boolean) {
+        context.recordMasterDataStore.edit { it[Keys.AUTO_UPDATE_CHECK] = enabled }
     }
 
     // ---- Recording ----

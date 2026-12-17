@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
+import com.pranshulgg.recordmaster.BuildConfig
 import com.pranshulgg.recordmaster.R
 import com.pranshulgg.recordmaster.ui.components.Symbol
 import com.pranshulgg.recordmaster.utils.bottomPadding
@@ -109,7 +110,7 @@ fun AboutScreen(snackbarHostState: SnackbarHostState, navController: NavControll
                                 color = MaterialTheme.colorScheme.secondary
                             )
                             CheckForUpdateBtn(
-                                currentVersion = "v2.0.0",
+                                currentVersion = BuildConfig.VERSION_NAME,
                                 githubRepo = "MoHamed-B-M/flambo",
                                 snackbarHostState = snackbarHostState
                             )
@@ -276,8 +277,12 @@ fun CheckForUpdateBtn(
         }
     }
 
-    fun openReleasesPage() {
-        val url = "https://github.com/$githubRepo/releases"
+    fun openReleasePage(tag: String? = null) {
+        val url = if (tag.isNullOrBlank()) {
+            "https://github.com/$githubRepo/releases"
+        } else {
+            "https://github.com/$githubRepo/releases/tag/$tag"
+        }
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -323,27 +328,32 @@ fun CheckForUpdateBtn(
         shapes = ButtonDefaults.shapes(),
         onClick = {
             if (isChecking) return@OutlinedButton
-            if (currentVersion.startsWith("v2.")) {
-                scope.launch {
-                    showMessage("2.0 preview builds are updated from GitHub Actions artifacts.")
-                }
-                return@OutlinedButton
-            }
             scope.launch {
                 isChecking = true
                 try {
                     val latest = fetchLatestStableTag(githubRepo)
                     delay(300)
 
-                    if (latest != null && latest != currentVersion) {
-                        showMessage("New version available: $latest")
-                        delay(800)
-                        openReleasesPage()
-                    } else {
-                        showMessage("You are using the latest version!")
+                    val current = currentVersion.trim().removePrefix("v").removePrefix("V")
+                    val latestNormalized = latest?.trim()?.removePrefix("v")?.removePrefix("V")
+
+                    when {
+                        latest.isNullOrBlank() -> {
+                            showMessage("No stable release listed — opening GitHub releases")
+                            openReleasePage()
+                        }
+                        latestNormalized == current -> {
+                            showMessage("You are using the latest stable version!")
+                        }
+                        else -> {
+                            showMessage("New stable version available: $latest")
+                            delay(800)
+                            openReleasePage(latest)
+                        }
                     }
                 } catch (t: Throwable) {
-                    showMessage("Error checking for updates")
+                    showMessage("Couldn't reach GitHub — opening releases page")
+                    openReleasePage()
                     t.printStackTrace()
                 } finally {
                     isChecking = false

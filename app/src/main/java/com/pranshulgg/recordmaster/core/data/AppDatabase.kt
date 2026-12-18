@@ -19,6 +19,11 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
+        fun clearInstance() {
+            INSTANCE?.close()
+            INSTANCE = null
+        }
+
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE recordings ADD COLUMN authorName TEXT NOT NULL DEFAULT ''")

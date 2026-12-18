@@ -18,6 +18,7 @@
 - **Legacy shortcut compatibility (Phase 1):** Added manifest aliases for pre-2.0 shortcut/automation component names (including `com.flambo.recorder.ui.ShortcutHandlerActivity`) so old Key Mapper/launcher shortcuts resolve to the new activities. Automation enable/disable now applies to legacy alias components too.
 - **Import existing recordings from selected folder (Phase 2):** Selecting a default recordings folder (including SAF-picked folders) now scans and imports existing supported audio files (`.m4a`, `.mp3`, `.wav`, `.ogg`, `.flac`, `.aac`, etc.) into Room with metadata (name, duration, size, modified time). Already-indexed files are skipped; SAF trees are scanned recursively (excluding `garbage/` and temp/enhanced duplicates).
 - **Recording name counter (Phase 3):** Fixed recordings skipping numbers (e.g. jumping to `User_003` with no `User_002`). The next name is now derived from existing recordings: the smallest available number is reused to fill gaps, and the first recording is `User_001`. Custom naming patterns with `{counter}` are handled too.
+- **Recording screen title on cold start (Phase 4):** Opening the recorder now immediately shows the next recording name (e.g. `User_001`) instead of a generic "Record" label. Re-entering during an active take still shows that take's title.
 
 # Flambo 2.0.2 (unreleased)
 

@@ -232,6 +232,16 @@ fun RecordingScreen(onDone: () -> Unit) {
         }
     }
 
+    // Cold start used to show a generic "Record" label until the first take was
+    // started. Resolve the next derived name as soon as the screen is entered;
+    // peekNextTitle() also returns the cached title when a take is already active.
+    LaunchedEffect(Unit) {
+        val title = runCatching { controller.peekNextTitle() }
+            .getOrDefault(screenTitle)
+        screenTitle = title
+        mainTitle = title
+    }
+
     // Re-entering the screen while a background recording is active keeps the
     // same title and live state the user left behind.
     LaunchedEffect(recorderState.isRecording) {

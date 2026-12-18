@@ -23,6 +23,12 @@ object AutomationTriggers {
         RecordingReceiver::class.java
     )
 
+    // Legacy manifest component names used by shortcuts/automation before 2.0.
+    private val legacyComponentNames = listOf(
+        "com.flambo.recorder.ui.ShortcutConfigActivity",
+        "com.flambo.recorder.ui.ShortcutHandlerActivity",
+    )
+
     fun setEnabled(context: Context, enabled: Boolean) {
         val state = if (enabled) {
             PackageManager.COMPONENT_ENABLED_STATE_ENABLED
@@ -33,6 +39,15 @@ object AutomationTriggers {
             runCatching {
                 context.packageManager.setComponentEnabledSetting(
                     ComponentName(context, component),
+                    state,
+                    PackageManager.DONT_KILL_APP
+                )
+            }
+        }
+        legacyComponentNames.forEach { className ->
+            runCatching {
+                context.packageManager.setComponentEnabledSetting(
+                    ComponentName(context, className),
                     state,
                     PackageManager.DONT_KILL_APP
                 )

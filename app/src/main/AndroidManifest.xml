@@ -109,6 +109,43 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.NoDisplay" />
 
+        <!-- Legacy component names kept for shortcuts/automation pinned before 2.0. -->
+        <activity-alias
+            android:name="com.flambo.recorder.ui.ShortcutHandlerActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:targetActivity=".ui.ShortcutHandlerActivity" />
+
+        <activity-alias
+            android:name="com.flambo.recorder.ui.ShortcutConfigActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:targetActivity=".ui.ShortcutConfigActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.CREATE_SHORTCUT" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.flambo.recorder.ui.EditorEntryActivity"
+            android:exported="true"
+            android:targetActivity=".ui.EditorEntryActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.EDIT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.flambo.recorder.MainActivity"
+            android:exported="true"
+            android:targetActivity=".MainActivity" />
+
         <service
             android:name=".core.record.RecordingService"
             android:exported="false"

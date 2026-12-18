@@ -14,6 +14,9 @@
 - **Remote hardening:** Failed/unavailable remote config reads no longer trigger the apply overlay or fake fetch stamps, and startup remote flow is gated to enabled + Home. Added JVM tests for announcement version/show-once rules and remote-toggle startup gating; recovery/backup paths keep explicit logs.
 - **Remote config source toggle:** Remote config can be fetched from GitHub `main` (stable, default) or `2.0` (beta) via a Settings toggle; manual check and startup apply use the selected source. Failed/offline fetches still show no overlay and do not stamp fake state. A popup example config is included at `app/src/main/assets/remote_config.popup.example.json`.
 
+### Beta feedback fixes (in progress)
+- **Legacy shortcut compatibility (Phase 1):** Added manifest aliases for pre-2.0 shortcut/automation component names (including `com.flambo.recorder.ui.ShortcutHandlerActivity`) so old Key Mapper/launcher shortcuts resolve to the new activities. Automation enable/disable now applies to legacy alias components too.
+
 # Flambo 2.0.2 (unreleased)
 
 ## What's fixed

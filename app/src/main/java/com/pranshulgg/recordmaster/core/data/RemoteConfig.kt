@@ -1,6 +1,7 @@
 package com.pranshulgg.recordmaster.core.data
 
 import android.content.Context
+import android.util.Log
 import org.json.JSONObject
 
 /**
@@ -30,6 +31,12 @@ data class RemoteAnnouncement(
             .any { token ->
                 token == "*" || token.equals("all", ignoreCase = true) || token == currentVersion
             }
+    }
+
+    fun shouldShow(currentVersion: String, lastSeenId: String): Boolean {
+        if (!isEnabled) return false
+        if (!matchesAppVersion(currentVersion)) return false
+        return !showOnce || id != lastSeenId
     }
 }
 
@@ -131,9 +138,18 @@ object RemoteConfigJson {
     }
 
     /** Reads the bundled default config; malformed assets fall back to [RemoteConfig.DEFAULT]. */
-    fun fromAsset(context: Context): RemoteConfig = runCatching {
+    fun fromAsset(context: Context): RemoteConfig =
+        fromAssetOrNull(context) ?: RemoteConfig.DEFAULT
+
+    /**
+     * Reads the bundled config, returning null when the asset is missing or
+     * unreadable so callers can avoid applying/fetch-stamping on failure.
+     */
+    fun fromAssetOrNull(context: Context): RemoteConfig? = runCatching {
         context.assets.open(RemoteConfig.ASSET_NAME).bufferedReader().use { reader ->
             fromJson(reader.readText())
         }
-    }.getOrDefault(RemoteConfig.DEFAULT)
+    }.onFailure { error ->
+        Log.w("RemoteConfigJson", "Could not read bundled remote config", error)
+    }.getOrNull()
 }

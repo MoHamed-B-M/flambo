@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.PowerManager
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -108,6 +109,11 @@ internal fun routeForShortcutAction(action: String?): String? = when (action) {
     else -> null
 }
 
+internal fun shouldRunRemoteStartup(
+    remoteControlEnabled: Boolean,
+    startDestination: String?,
+): Boolean = remoteControlEnabled && startDestination == ROUTE_HOME
+
 /**
  * The 2.0 welcome is a one-time gate, but it must not appear on a true fresh
  * install. It shows only when an earlier version was already stamped and that
@@ -176,7 +182,7 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(currentVersion, remoteControlEnabled, startDestination) {
-                if (!remoteControlEnabled || startDestination != ROUTE_HOME) {
+                if (!shouldRunRemoteStartup(remoteControlEnabled, startDestination)) {
                     remoteApplyStatus = null
                     remoteApplyProgress = 0f
                     if (!remoteControlEnabled) pendingRemoteAnnouncement = null
@@ -186,8 +192,15 @@ class MainActivity : ComponentActivity() {
                 val seenAnnouncementId = runCatching { app.prefs.lastSeenRemoteAnnouncementId() }
                     .getOrDefault("")
                 val config = withContext(Dispatchers.IO) {
-                    runCatching { RemoteConfigJson.fromAsset(applicationContext) }.getOrNull()
-                } ?: return@LaunchedEffect
+                    RemoteConfigJson.fromAssetOrNull(applicationContext)
+                }
+                if (config == null) {
+                    Log.w("RemoteConfig", "Startup fetch skipped: bundled config unavailable")
+                    remoteApplyStatus = null
+                    remoteApplyProgress = 0f
+                    pendingRemoteAnnouncement = null
+                    return@LaunchedEffect
+                }
 
                 runCatching {
                     app.prefs.setLastRemoteFetchAt(System.currentTimeMillis())
@@ -223,10 +236,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val announcement = config.announcement
-                if (announcement != null &&
-                    announcement.matchesAppVersion(currentVersion) &&
-                    (!announcement.showOnce || announcement.id != seenAnnouncementId)
-                ) {
+                if (announcement != null && announcement.shouldShow(currentVersion, seenAnnouncementId)) {
                     pendingRemoteAnnouncement = announcement
                 }
             }

@@ -1,0 +1,91 @@
+package com.pranshulgg.recordmaster
+
+import com.pranshulgg.recordmaster.core.data.RemoteAnnouncement
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RemoteConfigDecisionTest {
+
+    @Test
+    fun announcementMatchesAnyVersionWhenTargetBlank() {
+        val announcement = RemoteAnnouncement(
+            id = "a1",
+            title = "Title",
+            message = "Message",
+            targetAppVersions = null,
+        )
+
+        assertTrue(announcement.matchesAppVersion("2.0.3"))
+        assertTrue(announcement.shouldShow("2.0.3", lastSeenId = ""))
+    }
+
+    @Test
+    fun announcementMatchesSpecificOrWildcardVersions() {
+        val specific = RemoteAnnouncement(
+            id = "a2",
+            title = "Title",
+            message = "Message",
+            targetAppVersions = "2.0.2,2.0.3",
+        )
+        val wildcard = RemoteAnnouncement(
+            id = "a3",
+            title = "Title",
+            message = "Message",
+            targetAppVersions = "*",
+        )
+
+        assertTrue(specific.matchesAppVersion("2.0.3"))
+        assertFalse(specific.matchesAppVersion("2.0.4"))
+        assertTrue(wildcard.matchesAppVersion("9.9.9"))
+    }
+
+    @Test
+    fun showOnceAnnouncementIsHiddenAfterSeen() {
+        val announcement = RemoteAnnouncement(
+            id = "promo-1",
+            title = "Title",
+            message = "Message",
+            showOnce = true,
+            targetAppVersions = "2.0.3",
+        )
+
+        assertTrue(announcement.shouldShow("2.0.3", lastSeenId = ""))
+        assertFalse(announcement.shouldShow("2.0.3", lastSeenId = "promo-1"))
+        assertTrue(announcement.shouldShow("2.0.3", lastSeenId = "promo-0"))
+    }
+
+    @Test
+    fun nonShowOnceAnnouncementCanRepeat() {
+        val announcement = RemoteAnnouncement(
+            id = "promo-2",
+            title = "Title",
+            message = "Message",
+            showOnce = false,
+        )
+
+        assertTrue(announcement.shouldShow("2.0.3", lastSeenId = "promo-2"))
+    }
+
+    @Test
+    fun disabledOrMismatchedAnnouncementNeverShows() {
+        val disabled = RemoteAnnouncement(id = "", title = "Title", message = "Message")
+        val mismatched = RemoteAnnouncement(
+            id = "promo-3",
+            title = "Title",
+            message = "Message",
+            targetAppVersions = "2.0.2",
+        )
+
+        assertFalse(disabled.shouldShow("2.0.3", lastSeenId = ""))
+        assertFalse(mismatched.shouldShow("2.0.3", lastSeenId = ""))
+    }
+
+    @Test
+    fun startupRemoteFlowRunsOnlyWhenEnabledOnHome() {
+        assertTrue(shouldRunRemoteStartup(remoteControlEnabled = true, startDestination = "Home"))
+        assertFalse(shouldRunRemoteStartup(remoteControlEnabled = false, startDestination = "Home"))
+        assertFalse(shouldRunRemoteStartup(remoteControlEnabled = true, startDestination = "Onboarding"))
+        assertFalse(shouldRunRemoteStartup(remoteControlEnabled = true, startDestination = null))
+    }
+}

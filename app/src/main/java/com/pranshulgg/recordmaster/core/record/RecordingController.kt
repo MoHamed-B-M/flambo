@@ -902,24 +902,10 @@ class RecordingController(
             repository.recordingsDir().listFiles()?.map { it.nameWithoutExtension } ?: emptyList()
         }.getOrDefault(emptyList())
         val existing = dbTitles + fileTitles
-        val counter = nextCounter(existing, prefix, pattern)
+        val counter = RecordingNameCounter.nextRecordingCounter(existing, prefix, pattern)
         val resolved = resolvePattern(pattern, prefix, createdAtMs, counter)
         val safe = sanitizeFileName(resolved)
         return safe.ifBlank { "Recording" }
-    }
-
-    private fun nextCounter(existing: List<String>, prefix: String, pattern: String): Int {
-        val legacy = Regex("^${Regex.escape(prefix)}_(\\d+)$")
-        val legacyMax = existing.mapNotNull { legacy.matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() }.maxOrNull()
-        if (legacyMax != null) return legacyMax + 1
-
-        val numberRegex = Regex("\\d+")
-        val allNumbers = existing.flatMap { name ->
-            numberRegex.findAll(name).mapNotNull { it.value.toIntOrNull() }
-        }
-        val preferred = allNumbers.filter { it in 0..999_999 }.maxOrNull()
-        val fallback = allNumbers.maxOrNull()
-        return (preferred ?: fallback ?: existing.size) + 1
     }
 
     private fun resolvePattern(

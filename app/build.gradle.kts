@@ -110,6 +110,14 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+
+    testOptions {
+        unitTests {
+            // Remote-announcement gating now logs through android.util.Log; keep
+            // the JVM tests running instead of failing on unmocked calls.
+            isReturnDefaultValues = true
+        }
+    }
 }
 
 dependencies {

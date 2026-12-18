@@ -39,6 +39,7 @@ import com.pranshulgg.recordmaster.core.data.RemoteAnnouncement
 import com.pranshulgg.recordmaster.core.data.RemoteApplyPhase
 import com.pranshulgg.recordmaster.core.data.RemoteApplyResult
 import com.pranshulgg.recordmaster.core.data.RemoteConfigJson
+import com.pranshulgg.recordmaster.core.data.RemoteConfigSource
 import com.pranshulgg.recordmaster.core.domain.AnimationSpeed
 import com.pranshulgg.recordmaster.core.record.RecordingShortcut
 import com.pranshulgg.recordmaster.core.recovery.RecoveryOutcome
@@ -191,11 +192,13 @@ class MainActivity : ComponentActivity() {
 
                 val seenAnnouncementId = runCatching { app.prefs.lastSeenRemoteAnnouncementId() }
                     .getOrDefault("")
+                val source = runCatching { app.prefs.remoteConfigSource() }
+                    .getOrDefault(RemoteConfigSource.DEFAULT)
                 val config = withContext(Dispatchers.IO) {
-                    RemoteConfigJson.fromAssetOrNull(applicationContext)
+                    RemoteConfigJson.fetchOrNull(source)
                 }
                 if (config == null) {
-                    Log.w("RemoteConfig", "Startup fetch skipped: bundled config unavailable")
+                    Log.w("RemoteConfig", "Startup fetch skipped: ${source.label} unavailable")
                     remoteApplyStatus = null
                     remoteApplyProgress = 0f
                     pendingRemoteAnnouncement = null
@@ -206,6 +209,7 @@ class MainActivity : ComponentActivity() {
                     app.prefs.setLastRemoteFetchAt(System.currentTimeMillis())
                     app.prefs.setLastRemoteConfigVersion(config.configVersion)
                 }
+                Log.d("RemoteConfig", "Startup fetch ok from ${source.label} (version ${config.configVersion})")
 
                 val needsApply =
                     runCatching { app.prefs.appliedRemoteConfigVersion() }.getOrDefault("") !=

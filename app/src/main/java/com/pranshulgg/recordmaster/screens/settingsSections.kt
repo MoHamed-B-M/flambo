@@ -28,6 +28,7 @@ import com.pranshulgg.recordmaster.core.audio.EnhanceStrength
 import com.pranshulgg.recordmaster.core.data.PreferencesManager
 import com.pranshulgg.recordmaster.core.data.AppName
 import com.pranshulgg.recordmaster.core.data.RemoteConfigJson
+import com.pranshulgg.recordmaster.core.data.RemoteConfigSource
 import com.pranshulgg.recordmaster.core.data.StorageVolumes
 import com.pranshulgg.recordmaster.core.domain.AutoSaveInterval
 import com.pranshulgg.recordmaster.core.domain.MicrophoneInput
@@ -494,6 +495,8 @@ fun RemoteControlSettingsSection(
     val enabled by app.prefs.remoteControlEnabledFlow.collectAsState(initial = false)
     val lastFetchAt by app.prefs.lastRemoteFetchAtFlow.collectAsState(initial = 0L)
     val configVersion by app.prefs.lastRemoteConfigVersionFlow.collectAsState(initial = "")
+    val remoteSource by app.prefs.remoteConfigSourceFlow.collectAsState(initial = RemoteConfigSource.DEFAULT)
+    var pendingSource by remember { mutableStateOf<RemoteConfigSource?>(null) }
     var pendingEnable by remember { mutableStateOf(false) }
     var pendingRecover by remember { mutableStateOf(false) }
     var recovering by remember { mutableStateOf(false) }
@@ -517,6 +520,7 @@ fun RemoteControlSettingsSection(
         SimpleDateFormat("MMM d, yyyy · HH:mm", Locale.getDefault()).format(Date(lastFetchAt))
     }
     val versionLabel = configVersion.ifBlank { "not checked yet" }
+    val sourceLabel = remoteSource.label
 
     if (pendingEnable) {
         AlertDialog(
@@ -540,6 +544,33 @@ fun RemoteControlSettingsSection(
                 TextButton(onClick = { pendingEnable = false }) {
                     Text("Cancel")
                 }
+            }
+        )
+    }
+
+    if (pendingSource != null) {
+        val target = pendingSource ?: RemoteConfigSource.DEFAULT
+        AlertDialog(
+            onDismissRequest = { pendingSource = null },
+            title = { Text("Switch remote config source?") },
+            text = {
+                Text(
+                    "Use ${target.label} for remote config checks?\n\n${target.url}\n\nMain is recommended for most users. 2.0 is for beta/testing."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingSource = null
+                        scope.launch {
+                            app.prefs.setRemoteConfigSource(target)
+                            showMessage("Remote config source: ${target.label}")
+                        }
+                    }
+                ) { Text("Switch") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingSource = null }) { Text("Cancel") }
             }
         )
     }
@@ -631,15 +662,30 @@ fun RemoteControlSettingsSection(
                     description = REMOTE_CONTROL_WARNING
                 ),
                 SettingTile.ActionTile(
+                    leading = { SettingsTileIcon(R.drawable.swap_vert_24px) },
+                    title = "Config source",
+                    description = "Current: $sourceLabel (tap to switch)",
+                    onClick = {
+                        pendingSource =
+                            if (remoteSource == RemoteConfigSource.MAIN) RemoteConfigSource.TWO_DOT_ZERO
+                            else RemoteConfigSource.MAIN
+                    }
+                ),
+                SettingTile.ActionTile(
                     leading = { SettingsTileIcon(R.drawable.refresh_24px) },
                     title = "Check for remote updates now",
-                    description = "Last checked: $lastFetchLabel · Config version: $versionLabel",
+                    description = "Source: $sourceLabel · Last checked: $lastFetchLabel · Config version: $versionLabel",
                     onClick = {
                         scope.launch {
-                            val config = RemoteConfigJson.fromAsset(context)
+                            val source = app.prefs.remoteConfigSource()
+                            val config = RemoteConfigJson.fetchOrNull(source)
+                            if (config == null) {
+                                showMessage("Could not fetch remote config from ${source.label}. Check your connection.")
+                                return@launch
+                            }
                             app.prefs.setLastRemoteFetchAt(System.currentTimeMillis())
                             app.prefs.setLastRemoteConfigVersion(config.configVersion)
-                            showMessage("Remote config checked · version ${config.configVersion}")
+                            showMessage("Remote config checked · ${source.label} · version ${config.configVersion}")
                         }
                     }
                 )

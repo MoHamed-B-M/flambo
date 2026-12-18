@@ -350,7 +350,7 @@ fun HomeScreen(
             message = "This will permanently delete all recordings in Recently deleted. This action cannot be undone.",
             confirmText = "Empty trash",
             cancelText = "Cancel",
-            holdToConfirm = true,
+            holdToConfirm = false,
             onConfirm = {
                 scope.launch {
                     val currentPlaying = playbackState.currentPath

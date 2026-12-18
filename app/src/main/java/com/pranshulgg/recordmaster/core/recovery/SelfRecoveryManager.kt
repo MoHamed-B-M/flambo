@@ -29,15 +29,19 @@ class SelfRecoveryManager(
 ) {
     suspend fun recover(): SelfRecoveryResult = withContext(Dispatchers.IO) {
         if (!backups.hasBackup()) {
+            Log.w(TAG, "Self recover skipped: no safe backup found")
             return@withContext SelfRecoveryResult.NoBackup(
                 "No safe backup found yet. Nothing to restore."
             )
         }
 
         val metadata = backups.readMetadata()
-            ?: return@withContext SelfRecoveryResult.Failure(
-                "Safe backup metadata is unreadable."
-            )
+            ?: run {
+                Log.w(TAG, "Self recover failed: backup metadata unreadable")
+                return@withContext SelfRecoveryResult.Failure(
+                    "Safe backup metadata is unreadable."
+                )
+            }
 
         val dir = backups.backupDir
         val required = listOf(

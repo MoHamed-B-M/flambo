@@ -26,6 +26,12 @@
 - The applied config is also logged after round-tripping through `RemoteConfigJson.toJson()`/`fromJson()` to confirm the announcement survives persistence.
 - No behaviour change; logging only. Phases 2–4 (gating, showOnce, and UI-observation checks) follow.
 
+### Remote announcement popup not showing — diagnostics (Phase 2)
+- **Parsing/key check:** When the JSON announcement object is present but dropped, the log now lists the case-sensitive property names `RemoteAnnouncement` expects (`id`, `title`, `message`, `buttonText`, `actionUrl`, `showOnce`, `targetAppVersions`), the keys actually found in the JSON, the missing ones, and which of `id`/`title`/`message` were blank. A missing `announcement` object logs the top-level keys instead.
+- **Version gating:** `targetAppVersions` gating now logs the current app version, the raw target, the parsed tokens, the matched token, and the comparison result. Verified by tests that this gate is an exact token match (`*`/`all` or an exact version string), not a numeric comparator.
+- **showOnce gating:** `shouldShow()` now logs every input it decides on — `isEnabled`, version match, `showOnce`, the stored `lastSeenRemoteAnnouncementId`, whether the new id equals it, the final result, and the reason. `MainActivity` logs the stored seen id at startup, and the write of the seen marker is logged with its trigger. The marker is still written only after the user dismisses the dialog — never before it is shown.
+- Added JVM tests covering the exact-match version gate, wildcard targets, and showOnce suppression of a repeated id even when the announcement text changes. Unit tests now allow `android.util.Log` defaults so gating tests can run.
+
 # Flambo 2.0.2 (unreleased)
 
 ## What's fixed

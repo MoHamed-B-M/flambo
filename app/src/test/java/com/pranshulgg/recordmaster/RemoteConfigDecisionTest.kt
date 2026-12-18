@@ -84,6 +84,60 @@ class RemoteConfigDecisionTest {
     }
 
     @Test
+    fun versionGateIsExactMatchNotAComparator() {
+        // "2.0.3-beta" must not satisfy a config that asks for "2.0.3".
+        val suffixed = RemoteAnnouncement(
+            id = "gate-1",
+            title = "Title",
+            message = "Message",
+            targetAppVersions = "2.0.3-beta",
+        )
+        assertFalse(suffixed.matchesAppVersion("2.0.3"))
+        assertFalse(suffixed.shouldShow("2.0.3", lastSeenId = ""))
+
+        // Any other version string is likewise an exact-token match.
+        val exact = RemoteAnnouncement(
+            id = "gate-2",
+            title = "Title",
+            message = "Message",
+            targetAppVersions = "2.0.3",
+        )
+        assertTrue(exact.matchesAppVersion("2.0.3"))
+        assertFalse(exact.matchesAppVersion("2.0.4"))
+    }
+
+    @Test
+    fun showOnceSuppressesSameIdEvenWhenContentChanged() {
+        val announcement = RemoteAnnouncement(
+            id = "beta-popup-001",
+            title = "Brand new title",
+            message = "Brand new message",
+            showOnce = true,
+            targetAppVersions = "*",
+        )
+
+        // Already dismissed once under this id -> stays hidden, content or not.
+        assertFalse(announcement.shouldShow("2.0.1", lastSeenId = "beta-popup-001"))
+
+        // A different id (or showOnce off) reveals it again.
+        assertTrue(announcement.shouldShow("2.0.1", lastSeenId = "beta-popup-002"))
+        val repeatable = announcement.copy(id = "beta-popup-002", showOnce = false)
+        assertTrue(repeatable.shouldShow("2.0.1", lastSeenId = "beta-popup-002"))
+    }
+
+    @Test
+    fun wildcardTargetIsIgnoredForAnyVersion() {
+        val wildcard = RemoteAnnouncement(
+            id = "gate-3",
+            title = "Title",
+            message = "Message",
+            targetAppVersions = "*",
+        )
+        assertTrue(wildcard.matchesAppVersion("9.9.9"))
+        assertTrue(wildcard.shouldShow("9.9.9", lastSeenId = ""))
+    }
+
+    @Test
     fun startupRemoteFlowRunsOnlyWhenEnabledOnHome() {
         assertTrue(shouldRunRemoteStartup(remoteControlEnabled = true, startDestination = "Home"))
         assertFalse(shouldRunRemoteStartup(remoteControlEnabled = false, startDestination = "Home"))

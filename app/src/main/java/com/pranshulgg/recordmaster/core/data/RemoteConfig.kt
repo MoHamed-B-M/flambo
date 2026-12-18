@@ -8,6 +8,9 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
+/** Logcat tag for the announcement gating decisions. */
+private const val ANNOUNCEMENT_TAG = "RemoteAnnouncement"
+
 /**
  * Optional announcement delivered by the cloudless remote config.
  *
@@ -28,19 +31,72 @@ data class RemoteAnnouncement(
 
     fun matchesAppVersion(currentVersion: String): Boolean {
         val raw = targetAppVersions?.trim().orEmpty()
-        if (raw.isBlank()) return true
-        return raw.split(',', ';', ' ', '\n', '\t')
+        if (raw.isBlank()) {
+            RemoteConfigLogging.logVersionGate(
+                tag = ANNOUNCEMENT_TAG,
+                announcementId = id,
+                currentVersion = currentVersion,
+                rawTarget = raw,
+                tokens = emptyList(),
+                matchedToken = "*",
+                result = true,
+            )
+            return true
+        }
+        val tokens = raw.split(',', ';', ' ', '\n', '\t')
             .map { it.trim() }
             .filter { it.isNotEmpty() }
-            .any { token ->
-                token == "*" || token.equals("all", ignoreCase = true) || token == currentVersion
-            }
+        val matched = tokens.firstOrNull { token ->
+            token == "*" || token.equals("all", ignoreCase = true) || token == currentVersion
+        }
+        val result = matched != null
+        RemoteConfigLogging.logVersionGate(
+            tag = ANNOUNCEMENT_TAG,
+            announcementId = id,
+            currentVersion = currentVersion,
+            rawTarget = raw,
+            tokens = tokens,
+            matchedToken = matched,
+            result = result,
+        )
+        return result
     }
 
     fun shouldShow(currentVersion: String, lastSeenId: String): Boolean {
-        if (!isEnabled) return false
-        if (!matchesAppVersion(currentVersion)) return false
-        return !showOnce || id != lastSeenId
+        val enabled = isEnabled
+        val versionMatches = enabled && matchesAppVersion(currentVersion)
+        val result: Boolean
+        val reason: String
+        when {
+            !enabled -> {
+                result = false
+                reason = "disabled: id/title/message must all be non-blank"
+            }
+            !versionMatches -> {
+                result = false
+                reason = "targetAppVersions does not match current version"
+            }
+            showOnce && id == lastSeenId -> {
+                result = false
+                reason = "showOnce and this id was already dismissed/seen"
+            }
+            else -> {
+                result = true
+                reason = "all gates passed"
+            }
+        }
+        RemoteConfigLogging.logShowDecision(
+            tag = ANNOUNCEMENT_TAG,
+            announcementId = id,
+            currentVersion = currentVersion,
+            lastSeenId = lastSeenId,
+            isEnabled = enabled,
+            versionMatches = versionMatches,
+            showOnce = showOnce,
+            result = result,
+            reason = reason,
+        )
+        return result
     }
 }
 
@@ -109,10 +165,17 @@ object RemoteConfigJson {
             }
 
             val announcementObject = root.optJSONObject("announcement")
+            if (announcementObject == null) {
+                Log.d(
+                    RemoteConfigJson.TAG,
+                    "Announcement key check: JSON has no \"announcement\" object · " +
+                        "topLevelKeys=${root.keys().asSequence().toList()}"
+                )
+            }
             val announcement = if (announcementObject == null) {
                 null
             } else {
-                RemoteAnnouncement(
+                val parsed = RemoteAnnouncement(
                     id = announcementObject.optString("id").orEmpty(),
                     title = announcementObject.optString("title").orEmpty(),
                     message = announcementObject.optString("message").orEmpty(),
@@ -123,7 +186,26 @@ object RemoteConfigJson {
                     showOnce = announcementObject.optBoolean("showOnce", true),
                     targetAppVersions = announcementObject.optString("targetAppVersions")
                         .takeIf { it.isNotBlank() },
-                ).takeIf { it.isEnabled }
+                )
+                if (!parsed.isEnabled) {
+                    val actualKeys = announcementObject.keys().asSequence().toList()
+                    RemoteConfigLogging.logAnnouncementKeys(
+                        tag = ANNOUNCEMENT_TAG,
+                        expectedKeys = listOf(
+                            "id", "title", "message",
+                            "buttonText", "actionUrl", "showOnce", "targetAppVersions"
+                        ),
+                        actualKeys = actualKeys,
+                        blankFields = buildList {
+                            if (parsed.id.isBlank()) add("id")
+                            if (parsed.title.isBlank()) add("title")
+                            if (parsed.message.isBlank()) add("message")
+                        },
+                    )
+                    null
+                } else {
+                    parsed
+                }
             }
 
             RemoteConfig(

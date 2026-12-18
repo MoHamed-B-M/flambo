@@ -39,6 +39,7 @@ import com.pranshulgg.recordmaster.core.data.RemoteAnnouncement
 import com.pranshulgg.recordmaster.core.data.RemoteApplyPhase
 import com.pranshulgg.recordmaster.core.data.RemoteApplyResult
 import com.pranshulgg.recordmaster.core.data.RemoteConfigJson
+import com.pranshulgg.recordmaster.core.data.RemoteConfigLogging
 import com.pranshulgg.recordmaster.core.data.RemoteConfigSource
 import com.pranshulgg.recordmaster.core.domain.AnimationSpeed
 import com.pranshulgg.recordmaster.core.record.RecordingShortcut
@@ -103,6 +104,9 @@ internal fun isVersionBelow(version: String, target: String): Boolean {
 private const val ROUTE_HOME = "Home"
 private const val ROUTE_ONBOARDING = "Onboarding"
 private const val ROUTE_RECORDING = "Recording"
+
+/** Logcat tag for the startup remote-announcement gate. */
+private const val ANNOUNCEMENT_DIAG_TAG = "RemoteAnnouncementStartup"
 
 /** Maps a launcher shortcut action to the nav route it should open. */
 internal fun routeForShortcutAction(action: String?): String? = when (action) {
@@ -176,8 +180,15 @@ class MainActivity : ComponentActivity() {
                 val announcement = pendingRemoteAnnouncement ?: return
                 pendingRemoteAnnouncement = null
                 scope.launch {
+                    // The seen marker is written only after the user actually
+                    // dismisses the popup, never before it is shown.
                     if (announcement.showOnce) {
                         app.prefs.setLastSeenRemoteAnnouncementId(announcement.id)
+                        RemoteConfigLogging.logAnnouncementSeenStamped(
+                            ANNOUNCEMENT_DIAG_TAG,
+                            announcement.id,
+                            "dialog dismissed"
+                        )
                     }
                 }
             }
@@ -192,6 +203,11 @@ class MainActivity : ComponentActivity() {
 
                 val seenAnnouncementId = runCatching { app.prefs.lastSeenRemoteAnnouncementId() }
                     .getOrDefault("")
+                Log.d(
+                    ANNOUNCEMENT_DIAG_TAG,
+                    "Startup announcement check: appVersion='${BuildConfig.VERSION_NAME}' · " +
+                        "storedLastSeenAnnouncementId='$seenAnnouncementId'"
+                )
                 val source = runCatching { app.prefs.remoteConfigSource() }
                     .getOrDefault(RemoteConfigSource.DEFAULT)
                 val config = withContext(Dispatchers.IO) {
@@ -240,8 +256,22 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val announcement = config.announcement
+                RemoteConfigLogging.logAnnouncement(
+                    ANNOUNCEMENT_DIAG_TAG,
+                    "Startup gate",
+                    announcement
+                )
                 if (announcement != null && announcement.shouldShow(currentVersion, seenAnnouncementId)) {
                     pendingRemoteAnnouncement = announcement
+                    Log.d(
+                        ANNOUNCEMENT_DIAG_TAG,
+                        "Announcement queued for display: id='${announcement.id}'"
+                    )
+                } else {
+                    Log.d(
+                        ANNOUNCEMENT_DIAG_TAG,
+                        "Announcement not queued for display (null or gates rejected)"
+                    )
                 }
             }
 

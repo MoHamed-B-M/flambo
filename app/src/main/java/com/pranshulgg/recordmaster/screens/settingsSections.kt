@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -37,6 +38,7 @@ import com.pranshulgg.recordmaster.core.playback.PlaybackController
 import com.pranshulgg.recordmaster.core.record.AutomationTriggers
 import com.pranshulgg.recordmaster.core.record.RecordingCapabilities
 import com.pranshulgg.recordmaster.core.record.RecordingCapabilityProber
+import com.pranshulgg.recordmaster.core.recovery.SelfRecoveryResult
 import com.pranshulgg.recordmaster.core.stt.SpeechModelCatalog
 import com.pranshulgg.recordmaster.helpers.PreferencesHelper
 import com.pranshulgg.recordmaster.ui.components.SettingSection
@@ -44,7 +46,9 @@ import com.pranshulgg.recordmaster.ui.components.SettingTile
 import com.pranshulgg.recordmaster.ui.components.SettingsTileIcon
 import com.pranshulgg.recordmaster.utils.formatBytes
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -491,6 +495,21 @@ fun RemoteControlSettingsSection(
     val lastFetchAt by app.prefs.lastRemoteFetchAtFlow.collectAsState(initial = 0L)
     val configVersion by app.prefs.lastRemoteConfigVersionFlow.collectAsState(initial = "")
     var pendingEnable by remember { mutableStateOf(false) }
+    var pendingRecover by remember { mutableStateOf(false) }
+    var recovering by remember { mutableStateOf(false) }
+    var backupSummary by remember { mutableStateOf("Checking for a safe backup…") }
+
+    LaunchedEffect(Unit) {
+        backupSummary = withContext(Dispatchers.IO) {
+            val metadata = app.safeBackup.readMetadata()
+            when {
+                metadata == null -> "No safe backup yet · nothing to restore"
+                else -> "Ready · version ${metadata.configVersion} · " +
+                    SimpleDateFormat("MMM d, yyyy · HH:mm", Locale.getDefault())
+                        .format(Date(metadata.timestamp))
+            }
+        }
+    }
 
     val lastFetchLabel = if (lastFetchAt <= 0L) {
         "Never"
@@ -525,45 +544,121 @@ fun RemoteControlSettingsSection(
         )
     }
 
-    SettingSection(
-        title = "Remote control",
-        tiles = listOf(
-            SettingTile.SwitchTile(
-                leading = { SettingsTileIcon(R.drawable.settings_outlined_24px) },
-                title = "Enable Remote Config & Remote Fixes",
-                description = "Read remote flags, announcements, and small fixes on startup",
-                checked = enabled,
-                onCheckedChange = { checked ->
-                    if (checked) {
-                        pendingEnable = true
-                    } else {
+    if (pendingRecover) {
+        AlertDialog(
+            onDismissRequest = { if (!recovering) pendingRecover = false },
+            title = { Text("Self Recover?") },
+            text = {
+                Text(
+                    "Restore the last safe backup and discard current remote changes? " +
+                        "Your recordings stay on device; flags, settings, and app state " +
+                        "return to the saved snapshot."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !recovering,
+                    onClick = {
+                        pendingRecover = false
+                        recovering = true
                         scope.launch {
-                            app.prefs.setRemoteControlEnabled(false)
-                            showMessage("Remote config disabled. Local defaults are in use.")
+                            when (val result = app.selfRecovery.recover()) {
+                                is SelfRecoveryResult.Success -> {
+                                    backupSummary = "Ready · version ${result.metadata.configVersion} · " +
+                                        SimpleDateFormat(
+                                            "MMM d, yyyy · HH:mm",
+                                            Locale.getDefault()
+                                        ).format(Date(result.metadata.timestamp))
+                                    val launchIntent =
+                                        context.packageManager.getLaunchIntentForPackage(context.packageName)
+                                            ?: Intent(context, com.pranshulgg.recordmaster.MainActivity::class.java)
+                                    launchIntent.addFlags(
+                                        Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                                    )
+                                    context.startActivity(launchIntent)
+                                    android.os.Process.killProcess(android.os.Process.myPid())
+                                }
+                                is SelfRecoveryResult.NoBackup -> {
+                                    backupSummary = "No safe backup yet · nothing to restore"
+                                    showMessage(result.message)
+                                    recovering = false
+                                }
+                                is SelfRecoveryResult.Failure -> {
+                                    showMessage("Self Recover failed: ${result.message}")
+                                    recovering = false
+                                }
+                            }
                         }
                     }
+                ) {
+                    Text("Restore")
                 }
-            ),
-            SettingTile.TextTile(
-                leading = { SettingsTileIcon(R.drawable.info_24px) },
-                title = "Important safety notice",
-                description = REMOTE_CONTROL_WARNING
-            ),
-            SettingTile.ActionTile(
-                leading = { SettingsTileIcon(R.drawable.refresh_24px) },
-                title = "Check for remote updates now",
-                description = "Last checked: $lastFetchLabel · Config version: $versionLabel",
-                onClick = {
-                    scope.launch {
-                        val config = RemoteConfigJson.fromAsset(context)
-                        app.prefs.setLastRemoteFetchAt(System.currentTimeMillis())
-                        app.prefs.setLastRemoteConfigVersion(config.configVersion)
-                        showMessage("Remote config checked · version ${config.configVersion}")
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !recovering,
+                    onClick = { pendingRecover = false }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    Column {
+        SettingSection(
+            title = "Remote control",
+            tiles = listOf(
+                SettingTile.SwitchTile(
+                    leading = { SettingsTileIcon(R.drawable.settings_outlined_24px) },
+                    title = "Enable Remote Config & Remote Fixes",
+                    description = "Read remote flags, announcements, and small fixes on startup",
+                    checked = enabled,
+                    onCheckedChange = { checked ->
+                        if (checked) {
+                            pendingEnable = true
+                        } else {
+                            scope.launch {
+                                app.prefs.setRemoteControlEnabled(false)
+                                showMessage("Remote config disabled. Local defaults are in use.")
+                            }
+                        }
                     }
-                }
+                ),
+                SettingTile.TextTile(
+                    leading = { SettingsTileIcon(R.drawable.info_24px) },
+                    title = "Important safety notice",
+                    description = REMOTE_CONTROL_WARNING
+                ),
+                SettingTile.ActionTile(
+                    leading = { SettingsTileIcon(R.drawable.refresh_24px) },
+                    title = "Check for remote updates now",
+                    description = "Last checked: $lastFetchLabel · Config version: $versionLabel",
+                    onClick = {
+                        scope.launch {
+                            val config = RemoteConfigJson.fromAsset(context)
+                            app.prefs.setLastRemoteFetchAt(System.currentTimeMillis())
+                            app.prefs.setLastRemoteConfigVersion(config.configVersion)
+                            showMessage("Remote config checked · version ${config.configVersion}")
+                        }
+                    }
+                )
             )
         )
-    )
+
+        SettingSection(
+            title = "Self recover",
+            tiles = listOf(
+                SettingTile.ActionTile(
+                    leading = { SettingsTileIcon(R.drawable.restore_from_trash_24px) },
+                    title = "Self Recover",
+                    description = if (recovering) "Restoring the last safe backup…" else backupSummary,
+                    danger = true,
+                    onClick = { if (!recovering) pendingRecover = true }
+                )
+            )
+        )
+    }
 }
 
 private fun fileNamingModeLabel(prefix: String, pattern: String): String {

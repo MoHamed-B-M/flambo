@@ -17,6 +17,7 @@ import com.pranshulgg.recordmaster.core.record.AutomationTriggers
 import com.pranshulgg.recordmaster.core.record.RecordingController
 import com.pranshulgg.recordmaster.core.recovery.CrashRecoveryManager
 import com.pranshulgg.recordmaster.core.recovery.SafeBackupManager
+import com.pranshulgg.recordmaster.core.recovery.SelfRecoveryManager
 import com.pranshulgg.recordmaster.core.stt.SpeechModelStore
 import com.pranshulgg.recordmaster.core.stt.TranscriptionManager
 import com.pranshulgg.recordmaster.helpers.PreferencesHelper
@@ -66,6 +67,9 @@ class RecordMasterApp : Application() {
     val recorder by lazy { RecordingController(this, repository) }
     val crashRecovery by lazy { CrashRecoveryManager(repository, appScope) }
     val safeBackup by lazy { SafeBackupManager(this, prefs, fontPrefs, database) }
+    val selfRecovery by lazy {
+        SelfRecoveryManager(this, prefs, fontPrefs, safeBackup) { syncStorage() }
+    }
     val remoteConfig by lazy { RemoteConfigManager(prefs, safeBackup) }
     val speechModels by lazy { SpeechModelStore(prefs) }
     val transcription by lazy { TranscriptionManager(this, prefs, speechModels) }

@@ -32,6 +32,7 @@ import com.pranshulgg.recordmaster.core.data.PreferencesManager
 import com.pranshulgg.recordmaster.core.domain.AnimationSpeed
 import com.pranshulgg.recordmaster.core.record.RecordingShortcut
 import com.pranshulgg.recordmaster.core.recovery.RecoveryOutcome
+import com.pranshulgg.recordmaster.core.recovery.SelfRecoveryManager
 import com.pranshulgg.recordmaster.helpers.PreferencesHelper
 import com.pranshulgg.recordmaster.helpers.SnackbarManager
 import com.pranshulgg.recordmaster.screens.AboutScreen
@@ -171,6 +172,11 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(Unit) {
                 SnackbarManager.init(snackbarHostState, scope)
+                val marker = java.io.File(applicationContext.filesDir, SelfRecoveryManager.RECOVERY_SUCCESS_MARKER)
+                if (marker.exists()) {
+                    runCatching { marker.delete() }
+                    SnackbarManager.showMessage("Restored last safe backup successfully.")
+                }
             }
 
             LaunchedEffect(pendingAutomationDisabledTip, startDestination) {

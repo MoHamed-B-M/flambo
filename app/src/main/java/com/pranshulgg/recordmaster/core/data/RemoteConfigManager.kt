@@ -54,7 +54,8 @@ class RemoteConfigManager(
         }
     }
 
-    private companion object {
+    companion object {
         const val TAG = "RemoteConfigManager"
+        const val CACHE_FILE = "remote_config_cache.json"
     }
 }

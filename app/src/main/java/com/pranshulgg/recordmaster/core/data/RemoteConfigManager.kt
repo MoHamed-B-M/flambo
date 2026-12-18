@@ -13,6 +13,11 @@ sealed interface RemoteApplyResult {
     data class Failed(val message: String) : RemoteApplyResult
 }
 
+enum class RemoteApplyPhase {
+    CREATING_BACKUP,
+    APPLYING_CHANGES,
+}
+
 /**
  * Single entry point for applying remote config. A verified safe backup is a
  * hard prerequisite: no flag or announcement state is written unless the
@@ -22,7 +27,10 @@ class RemoteConfigManager(
     private val prefs: PreferencesManager,
     private val backupManager: SafeBackupManager,
 ) {
-    suspend fun apply(config: RemoteConfig): RemoteApplyResult = withContext(Dispatchers.IO) {
+    suspend fun apply(
+        config: RemoteConfig,
+        onPhase: (RemoteApplyPhase) -> Unit = {},
+    ): RemoteApplyResult = withContext(Dispatchers.IO) {
         if (!prefs.remoteControlEnabled()) {
             Log.d(TAG, "Apply skipped: remote control is disabled")
             return@withContext RemoteApplyResult.Skipped("Remote control is disabled")
@@ -31,11 +39,13 @@ class RemoteConfigManager(
             return@withContext RemoteApplyResult.Failed("Safe backup is unavailable")
         }
 
+        onPhase(RemoteApplyPhase.CREATING_BACKUP)
         when (val backup = backupManager.createBackup(config.configVersion)) {
             is SafeBackupResult.Failure -> {
                 RemoteApplyResult.Failed(backup.message)
             }
             is SafeBackupResult.Success -> {
+                onPhase(RemoteApplyPhase.APPLYING_CHANGES)
                 runCatching {
                     val flags = JSONObject().apply {
                         config.featureFlags.forEach { (key, value) -> put(key, value) }

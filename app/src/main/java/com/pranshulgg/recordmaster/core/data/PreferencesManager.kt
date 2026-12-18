@@ -77,6 +77,7 @@ class PreferencesManager(private val context: Context) {
         val APPLIED_REMOTE_CONFIG_VERSION = stringPreferencesKey("applied_remote_config_version")
         val SAFE_BACKUP_ENABLED = booleanPreferencesKey("safe_backup_enabled")
         val SAFE_BACKUP_LAST_AT = longPreferencesKey("safe_backup_last_at")
+        val LAST_SEEN_REMOTE_ANNOUNCEMENT_ID = stringPreferencesKey("last_seen_remote_announcement_id")
     }
 
     // ---- Version / announcements ----
@@ -210,6 +211,15 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun setSafeBackupLastAt(timestampMillis: Long) {
         context.recordMasterDataStore.edit { it[Keys.SAFE_BACKUP_LAST_AT] = timestampMillis }
+    }
+
+    suspend fun lastSeenRemoteAnnouncementId(): String =
+        context.recordMasterDataStore.data.map {
+            it[Keys.LAST_SEEN_REMOTE_ANNOUNCEMENT_ID] ?: ""
+        }.first()
+
+    suspend fun setLastSeenRemoteAnnouncementId(id: String) {
+        context.recordMasterDataStore.edit { it[Keys.LAST_SEEN_REMOTE_ANNOUNCEMENT_ID] = id }
     }
 
     // ---- Recording ----

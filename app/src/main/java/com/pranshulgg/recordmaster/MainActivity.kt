@@ -9,6 +9,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
@@ -21,14 +24,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.pranshulgg.recordmaster.core.data.PreferencesManager
+import com.pranshulgg.recordmaster.core.data.RemoteAnnouncement
+import com.pranshulgg.recordmaster.core.data.RemoteApplyPhase
+import com.pranshulgg.recordmaster.core.data.RemoteApplyResult
+import com.pranshulgg.recordmaster.core.data.RemoteConfigJson
 import com.pranshulgg.recordmaster.core.domain.AnimationSpeed
 import com.pranshulgg.recordmaster.core.record.RecordingShortcut
 import com.pranshulgg.recordmaster.core.recovery.RecoveryOutcome
@@ -57,43 +66,57 @@ import com.pranshulgg.recordmaster.screens.StorageSettingsPage
 import com.pranshulgg.recordmaster.screens.TermsPage
 import com.pranshulgg.recordmaster.ui.components.AnnouncementSheet
 import com.pranshulgg.recordmaster.ui.components.CrashRecoveryDialog
+import com.pranshulgg.recordmaster.ui.components.RemoteAnnouncementDialog
+import com.pranshulgg.recordmaster.ui.components.RemoteApplyProgressIndicator
+import com.pranshulgg.recordmaster.ui.components.RemoteApplyStatus
 import com.pranshulgg.recordmaster.ui.theme.AppThemeMode
 import com.pranshulgg.recordmaster.ui.theme.AppearancePreferences
 import com.pranshulgg.recordmaster.ui.theme.RecordMasterTheme
 import com.pranshulgg.recordmaster.ui.theme.parseSeedColor
 import com.pranshulgg.recordmaster.utils.NavTransitions
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Numeric dotted-version comparison. Suffixes such as `-beta` are ignored and
  * missing components count as zero, so "1.7.4" < "2.0.0" and "1.10" > "1.9.9".
  */
-private fun isVersionBelow(version: String, target: String): Boolean {
-    fun parts(value: String): List<Int> = value
-        .substringBefore('-')
+internal fun isVersionBelow(version: String, target: String): Boolean {
+    fun parse(v: String): List<Int> = v.substringBefore('-')
         .split('.')
-        .mapNotNull { it.trim().toIntOrNull() }
-    val left = parts(version)
-    val right = parts(target)
-    for (index in 0 until maxOf(left.size, right.size)) {
-        val a = left.getOrElse(index) { 0 }
-        val b = right.getOrElse(index) { 0 }
-        if (a != b) return a < b
+        .map { part -> part.filter { it.isDigit() }.toIntOrNull() ?: 0 }
+    val left = parse(version)
+    val right = parse(target)
+    val size = maxOf(left.size, right.size)
+    for (i in 0 until size) {
+        val l = left.getOrElse(i) { 0 }
+        val r = right.getOrElse(i) { 0 }
+        if (l != r) return l < r
     }
     return false
 }
 
+private const val ROUTE_HOME = "Home"
+private const val ROUTE_ONBOARDING = "Onboarding"
+private const val ROUTE_RECORDING = "Recording"
+
+/** Maps a launcher shortcut action to the nav route it should open. */
+internal fun routeForShortcutAction(action: String?): String? = when (action) {
+    RecordingShortcut.ACTION_START_RECORDING -> ROUTE_RECORDING
+    else -> null
+}
+
 /**
- * Decides whether the 2.0 welcome should be shown on this launch. A fresh
- * install has no recorded version, so it is welcomed as if it came from 1.x.
- * The installed build itself must have reached 2.0 for the announcement to
- * make sense.
+ * The 2.0 welcome is a one-time gate, but it must not appear on a true fresh
+ * install. It shows only when an earlier version was already stamped and that
+ * version predates 2.0.0; a blank stamp means a brand-new install.
  */
-private fun shouldShowAnnouncement(
+internal fun shouldShowAnnouncement(
     lastRunVersion: String,
     currentVersion: String,
-    hasSeen: Boolean
+    hasSeen: Boolean,
 ): Boolean {
     if (hasSeen) return false
     val previous = lastRunVersion.ifBlank { "0.0.0" }
@@ -136,6 +159,80 @@ class MainActivity : ComponentActivity() {
             val currentVersion = BuildConfig.VERSION_NAME
             var showAnnouncementDialog by remember { mutableStateOf(false) }
             var startDestination by remember { mutableStateOf<String?>(null) }
+
+            val remoteControlEnabled by app.prefs.remoteControlEnabledFlow.collectAsState(initial = false)
+            var remoteApplyStatus by remember { mutableStateOf<RemoteApplyStatus?>(null) }
+            var remoteApplyProgress by remember { mutableStateOf(0f) }
+            var pendingRemoteAnnouncement by remember { mutableStateOf<RemoteAnnouncement?>(null) }
+
+            fun dismissRemoteAnnouncement() {
+                val announcement = pendingRemoteAnnouncement ?: return
+                pendingRemoteAnnouncement = null
+                scope.launch {
+                    if (announcement.showOnce) {
+                        app.prefs.setLastSeenRemoteAnnouncementId(announcement.id)
+                    }
+                }
+            }
+
+            LaunchedEffect(currentVersion, remoteControlEnabled, startDestination) {
+                if (!remoteControlEnabled || startDestination != ROUTE_HOME) {
+                    remoteApplyStatus = null
+                    remoteApplyProgress = 0f
+                    if (!remoteControlEnabled) pendingRemoteAnnouncement = null
+                    return@LaunchedEffect
+                }
+
+                val seenAnnouncementId = runCatching { app.prefs.lastSeenRemoteAnnouncementId() }
+                    .getOrDefault("")
+                val config = withContext(Dispatchers.IO) {
+                    runCatching { RemoteConfigJson.fromAsset(applicationContext) }.getOrNull()
+                } ?: return@LaunchedEffect
+
+                runCatching {
+                    app.prefs.setLastRemoteFetchAt(System.currentTimeMillis())
+                    app.prefs.setLastRemoteConfigVersion(config.configVersion)
+                }
+
+                val needsApply =
+                    runCatching { app.prefs.appliedRemoteConfigVersion() }.getOrDefault("") !=
+                        config.configVersion ||
+                        runCatching { app.prefs.activeRemoteConfigJson() }.getOrDefault("").isBlank()
+
+                if (needsApply) {
+                    remoteApplyStatus = RemoteApplyStatus.CREATING_BACKUP
+                    remoteApplyProgress = 0.15f
+                    val result = app.remoteConfig.apply(config) { phase ->
+                        when (phase) {
+                            RemoteApplyPhase.CREATING_BACKUP -> {
+                                remoteApplyStatus = RemoteApplyStatus.CREATING_BACKUP
+                                remoteApplyProgress = 0.35f
+                            }
+                            RemoteApplyPhase.APPLYING_CHANGES -> {
+                                remoteApplyStatus = RemoteApplyStatus.APPLYING_CHANGES
+                                remoteApplyProgress = 0.8f
+                            }
+                        }
+                    }
+                    remoteApplyStatus = null
+                    remoteApplyProgress = 0f
+                    if (result is RemoteApplyResult.Failed) {
+                        SnackbarManager.showMessage("Remote update skipped: ${result.message}")
+                        return@LaunchedEffect
+                    }
+                }
+
+                val announcement = config.announcement
+                if (announcement != null &&
+                    announcement.matchesAppVersion(currentVersion) &&
+                    (!announcement.showOnce || announcement.id != seenAnnouncementId)
+                ) {
+                    pendingRemoteAnnouncement = announcement
+                }
+            }
+
+            val showRemoteApplyOverlay = remoteControlEnabled && remoteApplyStatus != null
+
 
             LaunchedEffect(currentVersion) {
                 val lastRun = runCatching { app.prefs.lastRunVersion() }.getOrDefault("")
@@ -468,11 +565,35 @@ class MainActivity : ComponentActivity() {
 
                 // The 2.0 welcome is topmost, but never stacked on the crash
                 // prompt: recovery takes priority, the welcome returns after it.
-                if (showAnnouncementDialog && recoverySession == null) {
+                if (showAnnouncementDialog && recoverySession == null && pendingRemoteAnnouncement == null) {
                     AnnouncementSheet(
                         onStart = { dontShowAgain -> closeAnnouncement(dontShowAgain) },
                         onDismiss = { dontShowAgain -> closeAnnouncement(dontShowAgain) },
                     )
+                }
+
+                if (!showAnnouncementDialog && recoverySession == null) {
+                    pendingRemoteAnnouncement?.let { announcement ->
+                        RemoteAnnouncementDialog(
+                            announcement = announcement,
+                            onDismiss = { dismissRemoteAnnouncement() },
+                        )
+                    }
+                }
+
+                if (showRemoteApplyOverlay) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.35f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        RemoteApplyProgressIndicator(
+                            status = remoteApplyStatus ?: RemoteApplyStatus.APPLYING_CHANGES,
+                            progress = remoteApplyProgress,
+                            modifier = Modifier.padding(horizontal = 24.dp),
+                        )
+                    }
                 }
             }
         }

@@ -85,12 +85,10 @@ fun PermissionsScreen(
             } catch (_: Exception) {
             }
             val uriString = uri.toString()
-            if (StorageVolumes.resolveTreeUriToDir(context, uriString) != null) {
-                scope.launch {
-                    app.prefs.setRecordingsFolderUri(uriString)
-                    app.recordingsFolderUri = uriString
-                    app.indexSelectedFolder()
-                }
+            scope.launch {
+                app.prefs.setRecordingsFolderUri(uriString)
+                app.recordingsFolderUri = uriString
+                app.indexSelectedFolder()
             }
         }
     }

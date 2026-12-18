@@ -12,6 +12,7 @@
 - **Remote apply progress UI:** Added a reusable remote-apply progress indicator with a rotating gear, animated wavy progress path, and status texts for backup/apply/recovery.
 - **Startup remote apply:** When enabled, Flambo checks the bundled remote config on normal startup, shows the backup/apply progress overlay, applies changes only after a safe backup, and can show a version-matched announcement once (tracked by announcement id). Remote control off means no fetch/apply.
 - **Remote hardening:** Failed/unavailable remote config reads no longer trigger the apply overlay or fake fetch stamps, and startup remote flow is gated to enabled + Home. Added JVM tests for announcement version/show-once rules and remote-toggle startup gating; recovery/backup paths keep explicit logs.
+- **Remote config source toggle:** Remote config can be fetched from GitHub `main` (stable, default) or `2.0` (beta) via a Settings toggle; manual check and startup apply use the selected source. Failed/offline fetches still show no overlay and do not stamp fake state. A popup example config is included at `app/src/main/assets/remote_config.popup.example.json`.
 
 # Flambo 2.0.2 (unreleased)
 

@@ -2,7 +2,11 @@ package com.pranshulgg.recordmaster.core.data
 
 import android.content.Context
 import android.util.Log
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 
 /**
  * Optional announcement delivered by the cloudless remote config.
@@ -57,6 +61,30 @@ data class RemoteConfig(
         val DEFAULT: RemoteConfig = RemoteConfig()
 
         const val ASSET_NAME = "remote_config.json"
+    }
+}
+
+enum class RemoteConfigSource(
+    val id: String,
+    val label: String,
+    val url: String,
+) {
+    MAIN(
+        id = "main",
+        label = "Main (stable)",
+        url = "https://raw.githubusercontent.com/MoHamed-B-M/flambo/main/app/src/main/assets/remote_config.json",
+    ),
+    TWO_DOT_ZERO(
+        id = "2.0",
+        label = "2.0 (beta)",
+        url = "https://raw.githubusercontent.com/MoHamed-B-M/flambo/2.0/app/src/main/assets/remote_config.json",
+    );
+
+    companion object {
+        val DEFAULT: RemoteConfigSource = MAIN
+
+        fun fromId(id: String?): RemoteConfigSource =
+            entries.firstOrNull { it.id == id } ?: DEFAULT
     }
 }
 
@@ -150,6 +178,36 @@ object RemoteConfigJson {
             fromJson(reader.readText())
         }
     }.onFailure { error ->
-        Log.w("RemoteConfigJson", "Could not read bundled remote config", error)
+        Log.w(TAG, "Could not read bundled remote config", error)
     }.getOrNull()
+
+    suspend fun fetchOrNull(source: RemoteConfigSource): RemoteConfig? = withContext(Dispatchers.IO) {
+        runCatching {
+            val connection = (URL(source.url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 10_000
+                readTimeout = 10_000
+                requestMethod = "GET"
+                instanceFollowRedirects = true
+                setRequestProperty("Accept", "application/json")
+            }
+            try {
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (code !in 200..299) {
+                    error("HTTP $code")
+                }
+                if (body.isBlank()) error("Empty response")
+                // Validate JSON shape before mapping; malformed payloads should not stamp/apply.
+                JSONObject(body)
+                fromJson(body)
+            } finally {
+                connection.disconnect()
+            }
+        }.onFailure { error ->
+            Log.w(TAG, "Could not fetch remote config from ${source.id} (${source.url})", error)
+        }.getOrNull()
+    }
+
+    private const val TAG = "RemoteConfigJson"
 }

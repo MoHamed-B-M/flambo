@@ -78,6 +78,7 @@ class PreferencesManager(private val context: Context) {
         val SAFE_BACKUP_ENABLED = booleanPreferencesKey("safe_backup_enabled")
         val SAFE_BACKUP_LAST_AT = longPreferencesKey("safe_backup_last_at")
         val LAST_SEEN_REMOTE_ANNOUNCEMENT_ID = stringPreferencesKey("last_seen_remote_announcement_id")
+        val REMOTE_CONFIG_SOURCE = stringPreferencesKey("remote_config_source")
     }
 
     // ---- Version / announcements ----
@@ -220,6 +221,20 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun setLastSeenRemoteAnnouncementId(id: String) {
         context.recordMasterDataStore.edit { it[Keys.LAST_SEEN_REMOTE_ANNOUNCEMENT_ID] = id }
+    }
+
+    val remoteConfigSourceFlow: Flow<RemoteConfigSource> =
+        context.recordMasterDataStore.data.map { prefs ->
+            RemoteConfigSource.fromId(prefs[Keys.REMOTE_CONFIG_SOURCE])
+        }
+
+    suspend fun remoteConfigSource(): RemoteConfigSource =
+        context.recordMasterDataStore.data.map { prefs ->
+            RemoteConfigSource.fromId(prefs[Keys.REMOTE_CONFIG_SOURCE])
+        }.first()
+
+    suspend fun setRemoteConfigSource(source: RemoteConfigSource) {
+        context.recordMasterDataStore.edit { it[Keys.REMOTE_CONFIG_SOURCE] = source.id }
     }
 
     // ---- Recording ----

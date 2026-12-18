@@ -1,6 +1,8 @@
 package com.pranshulgg.recordmaster
 
 import com.pranshulgg.recordmaster.core.data.RemoteAnnouncement
+import com.pranshulgg.recordmaster.core.data.RemoteConfigSource
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -87,5 +89,16 @@ class RemoteConfigDecisionTest {
         assertFalse(shouldRunRemoteStartup(remoteControlEnabled = false, startDestination = "Home"))
         assertFalse(shouldRunRemoteStartup(remoteControlEnabled = true, startDestination = "Onboarding"))
         assertFalse(shouldRunRemoteStartup(remoteControlEnabled = true, startDestination = null))
+    }
+
+    @Test
+    fun remoteConfigSourceDefaultsAndMapsIds() {
+        assertEquals(RemoteConfigSource.MAIN, RemoteConfigSource.DEFAULT)
+        assertEquals(RemoteConfigSource.MAIN, RemoteConfigSource.fromId(null))
+        assertEquals(RemoteConfigSource.MAIN, RemoteConfigSource.fromId("unknown"))
+        assertEquals(RemoteConfigSource.MAIN, RemoteConfigSource.fromId("main"))
+        assertEquals(RemoteConfigSource.TWO_DOT_ZERO, RemoteConfigSource.fromId("2.0"))
+        assertTrue(RemoteConfigSource.MAIN.url.contains("/main/"))
+        assertTrue(RemoteConfigSource.TWO_DOT_ZERO.url.contains("/2.0/"))
     }
 }

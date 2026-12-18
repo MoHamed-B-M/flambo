@@ -200,7 +200,10 @@ object RemoteConfigJson {
                 if (body.isBlank()) error("Empty response")
                 // Validate JSON shape before mapping; malformed payloads should not stamp/apply.
                 JSONObject(body)
-                fromJson(body)
+                val parsed = fromJson(body)
+                RemoteConfigLogging.logRawJson(TAG, "Fetched from ${source.id}", body)
+                RemoteConfigLogging.logConfig(TAG, "Fetched from ${source.id}", parsed)
+                parsed
             } finally {
                 connection.disconnect()
             }

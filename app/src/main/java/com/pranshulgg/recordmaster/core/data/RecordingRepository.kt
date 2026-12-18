@@ -620,6 +620,38 @@ class RecordingRepository(
         return filePath == dirPath || filePath.startsWith(dirPath + File.separator)
     }
 
+    /** Public helpers used by the UI and the recorder. */
+    fun recordingsDir(): File = dirProvider()
+    fun garbageDir(): File = garbageDirProvider()
+    fun tempChunksDir(): File = File(appContext.filesDir, TEMP_CHUNKS_DIR_NAME).apply { mkdirs() }
+    fun cleanedAudioDir(): File = File(recordingsDir(), CLEANED_AUDIO_DIR_NAME).apply { mkdirs() }
+    fun favoritesDir(): File = File(recordingsDir(), FAVORITES_DIR_NAME).apply { mkdirs() }
+    fun tagsDir(): File = File(recordingsDir(), TAGS_DIR_NAME).apply { mkdirs() }
+
+    private fun moveRecordingFilesTo(rec: Recording, targetDir: File): Recording {
+        if (AudioFileStore.isContentUri(rec.filePath)) return rec
+        val src = File(rec.filePath)
+        if (!src.exists()) return rec
+
+        val dest = uniqueFile(targetDir, src.nameWithoutExtension, src.extension)
+        if (dest.absolutePath == src.absolutePath) return rec
+        if (!moveTo(src, dest)) return rec
+
+        val path = dest.absolutePath
+        var enhanced = rec.enhancedPath
+        if (enhanced.isNotBlank() && !AudioFileStore.isContentUri(enhanced)) {
+            val eSrc = File(enhanced)
+            val keepInCleanedDir = runCatching {
+                eSrc.parentFile?.canonicalPath == cleanedAudioDir().canonicalPath
+            }.getOrDefault(false)
+            if (eSrc.exists() && !keepInCleanedDir && eSrc.parentFile?.absolutePath != targetDir.absolutePath) {
+                val eDest = uniqueFile(targetDir, eSrc.nameWithoutExtension, eSrc.extension)
+                if (moveTo(eSrc, eDest)) enhanced = eDest.absolutePath
+            }
+        }
+        return rec.copy(filePath = path, enhancedPath = enhanced)
+    }
+
     companion object {
         const val GARBAGE_DIR_NAME = "garbage"
         const val TEMP_CHUNKS_DIR_NAME = ".tmp_chunks"

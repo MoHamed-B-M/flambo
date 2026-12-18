@@ -1,14 +1,14 @@
 {
-  "configVersion": "0",
-  "remoteControlEnabled": false,
+  "configVersion": "1",
+  "remoteControlEnabled": true,
   "featureFlags": {},
   "announcement": {
-    "id": "",
-    "title": "",
-    "message": "",
-    "buttonText": "",
-    "actionUrl": "",
+    "id": "beta-popup-001",
+    "title": "Flambo remote message",
+    "message": "This is a test announcement delivered by remote config.",
+    "buttonText": "Got it",
+    "actionUrl": "https://github.com/MoHamed-B-M/flambo/releases",
     "showOnce": true,
-    "targetAppVersions": null
+    "targetAppVersions": "*"
   }
 }

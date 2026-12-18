@@ -20,6 +20,17 @@ data class RemoteAnnouncement(
 ) {
     val isEnabled: Boolean
         get() = id.isNotBlank() && title.isNotBlank() && message.isNotBlank()
+
+    fun matchesAppVersion(currentVersion: String): Boolean {
+        val raw = targetAppVersions?.trim().orEmpty()
+        if (raw.isBlank()) return true
+        return raw.split(',', ';', ' ', '\n', '\t')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .any { token ->
+                token == "*" || token.equals("all", ignoreCase = true) || token == currentVersion
+            }
+    }
 }
 
 /**

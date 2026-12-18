@@ -31,6 +31,8 @@ class RemoteConfigManager(
         config: RemoteConfig,
         onPhase: (RemoteApplyPhase) -> Unit = {},
     ): RemoteApplyResult = withContext(Dispatchers.IO) {
+        RemoteConfigLogging.logConfig(TAG, "Apply input", config)
+
         if (!prefs.remoteControlEnabled()) {
             Log.d(TAG, "Apply skipped: remote control is disabled")
             return@withContext RemoteApplyResult.Skipped("Remote control is disabled")
@@ -50,7 +52,14 @@ class RemoteConfigManager(
                     val flags = JSONObject().apply {
                         config.featureFlags.forEach { (key, value) -> put(key, value) }
                     }
-                    prefs.setActiveRemoteConfigJson(RemoteConfigJson.toJson(config))
+                    val activeJson = RemoteConfigJson.toJson(config)
+                    prefs.setActiveRemoteConfigJson(activeJson)
+                    RemoteConfigLogging.logRawJson(TAG, "Stored as active remote config", activeJson)
+                    RemoteConfigLogging.logConfig(
+                        TAG,
+                        "Round-trip of stored config",
+                        RemoteConfigJson.fromJson(activeJson)
+                    )
                     prefs.setActiveFeatureFlagsJson(flags.toString())
                     prefs.setAppliedRemoteConfigVersion(config.configVersion)
                     prefs.setLastRemoteConfigVersion(config.configVersion)

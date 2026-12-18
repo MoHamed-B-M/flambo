@@ -21,6 +21,11 @@
 - **Recording screen title on cold start (Phase 4):** Opening the recorder now immediately shows the next recording name (e.g. `User_001`) instead of a generic "Record" label. Re-entering during an active take still shows that take's title.
 - **Empty trash button (Phase 5):** Replaced the "Hold to empty trash" hold-to-confirm action with a standard clickable button. The Recently deleted confirmation dialog still opens first, and a single tap on **Empty trash** now empties the trash.
 
+### Remote announcement popup not showing — diagnostics (Phase 1)
+- Added diagnostics for the remote announcement flow: the fetched raw JSON and the parsed config/announcement (id, title, message, buttonText, actionUrl, showOnce, targetAppVersions, isEnabled) are now logged from the fetch path in `RemoteConfigJson.fetchOrNull()` and from `RemoteConfigManager.apply()`.
+- The applied config is also logged after round-tripping through `RemoteConfigJson.toJson()`/`fromJson()` to confirm the announcement survives persistence.
+- No behaviour change; logging only. Phases 2–4 (gating, showOnce, and UI-observation checks) follow.
+
 # Flambo 2.0.2 (unreleased)
 
 ## What's fixed

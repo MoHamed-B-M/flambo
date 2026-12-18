@@ -9,6 +9,7 @@
 - **Remote control settings:** Added **Settings > Advanced > Remote control** with an opt-in switch and safety warning, a manual config check, and last fetch/config version details.
 - **Safe remote backup:** Remote changes are now applied only after an automatic backup of local config, active flags, preferences, and the library database into `filesDir/safe_backups/latest_safe`. Backups are always on and remain available when remote control is disabled.
 - **Self Recover:** Added a **Self Recover** action in Remote control settings to restore the last safe backup with confirmation, revert remote flags/config, clear remote hotfix/cache files, and confirm success after restart.
+- **Remote apply progress UI:** Added a reusable remote-apply progress indicator with a rotating gear, animated wavy progress path, and status texts for backup/apply/recovery.
 
 # Flambo 2.0.2 (unreleased)
 

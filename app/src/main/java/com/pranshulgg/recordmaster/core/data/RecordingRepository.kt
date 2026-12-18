@@ -406,34 +406,7 @@ class RecordingRepository(
             // folder brings the previously recorded takes back into the library.
             val treeUri = runCatching { safFolderUriProvider?.invoke() }.getOrNull().orEmpty()
             if (treeUri.isNotBlank()) {
-                runCatching {
-                    val tree = DocumentFile.fromTreeUri(appContext, Uri.parse(treeUri)) ?: return@runCatching
-                    tree.listFiles().forEach { doc ->
-                        if (!doc.isFile) return@forEach
-                        val name = doc.name ?: return@forEach
-                        if (name.substringAfterLast('.', "").lowercase() !in AUDIO_EXTENSIONS) return@forEach
-                        if (name.startsWith(TEMP_PREFIX)) return@forEach
-                        if (name.substringBeforeLast('.', name).endsWith(ENHANCED_SUFFIX)) return@forEach
-                        val path = doc.uri.toString()
-                        if (!known.add(path)) return@forEach
-                        val modified = doc.lastModified().takeIf { it > 0 } ?: System.currentTimeMillis()
-                        val durationMs = readDuration(path)
-                        val inserted = runCatching {
-                            dao.insert(
-                                Recording(
-                                    title = name.substringBeforeLast('.', name).ifBlank { "Recording" },
-                                    filePath = path,
-                                    durationMs = durationMs,
-                                    duration = durationMs,
-                                    createdAt = modified,
-                                    quality = "HIGH",
-                                    fileSize = doc.length().takeIf { it > 0 } ?: 0L
-                                )
-                            )
-                        }.isSuccess
-                        if (inserted) added++
-                    }
-                }
+                added += syncSafTreeInternal(treeUri, known)
             }
 
             for (rec in dao.getAll()) {
@@ -488,45 +461,79 @@ class RecordingRepository(
         }.getOrDefault(0)
     }
 
-    fun recordingsDir(): File = dirProvider().apply { mkdirs() }
-
     /**
-     * Private, internal staging area for in-progress audio chunks. Kept under
-     * [android.content.Context.getFilesDir] rather than [recordingsDir] because
-     * the latter may be an external/SAF folder that the library sync scans.
-     * Orphaned sessions left here after a crash are picked up by recovery.
+     * Scans a user-selected SAF tree and imports supported audio files that
+     * are not already indexed by filePath URI. Existing rows are never renamed
+     * or replaced.
      */
-    fun tempChunksDir(): File = File(appContext.filesDir, TEMP_CHUNKS_DIR_NAME).apply { mkdirs() }
+    suspend fun syncSafTreeUri(treeUriString: String): Int = withContext(Dispatchers.IO) {
+        runCatching {
+            if (treeUriString.isBlank()) return@runCatching 0
+            val known = (dao.getAllPaths() + dao.getAllEnhancedPaths()).toMutableSet()
+            val added = syncSafTreeInternal(treeUriString, known)
+            if (added > 0) storageTick.value++
+            added
+        }.getOrDefault(0)
+    }
 
-    fun garbageDir(): File = garbageDirProvider().apply { mkdirs() }
+    private suspend fun syncSafTreeInternal(treeUriString: String, known: MutableSet<String>): Int {
+        val tree = DocumentFile.fromTreeUri(appContext, Uri.parse(treeUriString)) ?: return 0
+        var added = 0
 
-    fun cleanedAudioDir(): File = File(recordingsDir(), CLEANED_AUDIO_DIR_NAME).apply { mkdirs() }
-
-    fun favoritesDir(): File = File(recordingsDir(), FAVORITES_DIR_NAME).apply { mkdirs() }
-
-    fun tagsDir(): File = File(recordingsDir(), TAGS_DIR_NAME).apply { mkdirs() }
-
-    private fun moveRecordingFilesTo(rec: Recording, targetDir: File): Recording {
-        if (AudioFileStore.isContentUri(rec.filePath)) return rec
-        targetDir.mkdirs()
-        var path = rec.filePath
-        val src = File(path)
-        if (src.exists() && src.parentFile?.absolutePath != targetDir.absolutePath) {
-            val dest = uniqueFile(targetDir, src.nameWithoutExtension, src.extension)
-            if (moveTo(src, dest)) path = dest.absolutePath
+        fun shouldSkip(name: String): Boolean {
+            val ext = name.substringAfterLast('.', "").lowercase()
+            if (ext !in AUDIO_EXTENSIONS) return true
+            if (name.startsWith(TEMP_PREFIX)) return true
+            val base = name.substringBeforeLast('.', name)
+            return base.endsWith(ENHANCED_SUFFIX)
         }
-        var enhanced = rec.enhancedPath
-        if (enhanced.isNotBlank() && !AudioFileStore.isContentUri(enhanced)) {
-            val eSrc = File(enhanced)
-            val keepInCleanedDir = runCatching {
-                eSrc.parentFile?.canonicalPath == cleanedAudioDir().canonicalPath
-            }.getOrDefault(false)
-            if (eSrc.exists() && !keepInCleanedDir && eSrc.parentFile?.absolutePath != targetDir.absolutePath) {
-                val eDest = uniqueFile(targetDir, eSrc.nameWithoutExtension, eSrc.extension)
-                if (moveTo(eSrc, eDest)) enhanced = eDest.absolutePath
+
+        suspend fun walk(doc: DocumentFile, trashed: Boolean) {
+            if (doc.isDirectory) {
+                val name = doc.name.orEmpty()
+                if (!trashed && (name == GARBAGE_DIR_NAME || name.startsWith("."))) return
+                val children = runCatching { doc.listFiles() }.getOrDefault(emptyArray())
+                for (child in children) {
+                    val childTrashed = trashed || (child.isDirectory && child.name == GARBAGE_DIR_NAME)
+                    walk(child, childTrashed)
+                }
+                return
             }
+            if (!doc.isFile) return
+            val name = doc.name ?: return
+            if (shouldSkip(name)) return
+            val path = doc.uri.toString()
+            if (!known.add(path)) return
+            if (insertForeignDocument(doc, path, trashed)) added++
         }
-        return rec.copy(filePath = path, enhancedPath = enhanced)
+
+        val roots = runCatching { tree.listFiles() }.getOrDefault(emptyArray())
+        for (child in roots) {
+            val trashed = child.isDirectory && child.name == GARBAGE_DIR_NAME
+            walk(child, trashed)
+        }
+        return added
+    }
+
+    private suspend fun insertForeignDocument(doc: DocumentFile, path: String, trashed: Boolean): Boolean {
+        val name = doc.name ?: "Recording"
+        val modified = doc.lastModified().takeIf { it > 0 } ?: System.currentTimeMillis()
+        val durationMs = readDuration(path)
+        return runCatching {
+            dao.insert(
+                Recording(
+                    title = name.substringBeforeLast('.', name).ifBlank { "Recording" },
+                    filePath = path,
+                    durationMs = durationMs,
+                    createdAt = modified,
+                    isTrashed = trashed,
+                    trashedAt = if (trashed) modified else null,
+                    quality = "HIGH",
+                    fileSize = doc.length().takeIf { it > 0 } ?: 0L,
+                    duration = durationMs
+                )
+            )
+        }.isSuccess
     }
 
     private fun collectAudioFiles(dir: File, trashed: Boolean, out: MutableList<Pair<File, Boolean>>) {
@@ -611,6 +618,38 @@ class RecordingRepository(
         val dirPath = runCatching { dir.canonicalPath }.getOrElse { dir.absolutePath }
         val filePath = runCatching { File(path).canonicalPath }.getOrElse { path }
         return filePath == dirPath || filePath.startsWith(dirPath + File.separator)
+    }
+
+    /** Public helpers used by the UI and the recorder. */
+    fun recordingsDir(): File = dirProvider()
+    fun garbageDir(): File = garbageDirProvider()
+    fun tempChunksDir(): File = File(appContext.filesDir, TEMP_CHUNKS_DIR_NAME).apply { mkdirs() }
+    fun cleanedAudioDir(): File = File(recordingsDir(), CLEANED_AUDIO_DIR_NAME).apply { mkdirs() }
+    fun favoritesDir(): File = File(recordingsDir(), FAVORITES_DIR_NAME).apply { mkdirs() }
+    fun tagsDir(): File = File(recordingsDir(), TAGS_DIR_NAME).apply { mkdirs() }
+
+    private fun moveRecordingFilesTo(rec: Recording, targetDir: File): Recording {
+        if (AudioFileStore.isContentUri(rec.filePath)) return rec
+        val src = File(rec.filePath)
+        if (!src.exists()) return rec
+
+        val dest = uniqueFile(targetDir, src.nameWithoutExtension, src.extension)
+        if (dest.absolutePath == src.absolutePath) return rec
+        if (!moveTo(src, dest)) return rec
+
+        val path = dest.absolutePath
+        var enhanced = rec.enhancedPath
+        if (enhanced.isNotBlank() && !AudioFileStore.isContentUri(enhanced)) {
+            val eSrc = File(enhanced)
+            val keepInCleanedDir = runCatching {
+                eSrc.parentFile?.canonicalPath == cleanedAudioDir().canonicalPath
+            }.getOrDefault(false)
+            if (eSrc.exists() && !keepInCleanedDir && eSrc.parentFile?.absolutePath != targetDir.absolutePath) {
+                val eDest = uniqueFile(targetDir, eSrc.nameWithoutExtension, eSrc.extension)
+                if (moveTo(eSrc, eDest)) enhanced = eDest.absolutePath
+            }
+        }
+        return rec.copy(filePath = path, enhancedPath = enhanced)
     }
 
     companion object {

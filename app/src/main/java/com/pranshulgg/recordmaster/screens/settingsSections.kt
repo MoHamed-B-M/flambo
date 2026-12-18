@@ -773,17 +773,14 @@ fun StorageSettingsSection(
             val uriString = uri.toString()
             val resolved = StorageVolumes.resolveTreeUriToDir(context, uriString)
             scope.launch {
-                if (resolved != null) {
-                    app.prefs.setRecordingsFolderUri(uriString)
-                    app.recordingsFolderUri = uriString
-                    // Await the scan so takes already in this folder are in the
-                    // database before the user returns to the recordings list.
-                    val indexed = app.indexSelectedFolder()
-                    val suffix = if (indexed > 0) " • imported $indexed existing recordings" else ""
-                    showMessage("Save folder: ${resolved.absolutePath}$suffix")
-                } else {
-                    showMessage("Couldn't use this folder. Choose a folder in phone storage.")
-                }
+                app.prefs.setRecordingsFolderUri(uriString)
+                app.recordingsFolderUri = uriString
+                // Await the scan so takes already in this folder are in the
+                // database before the user returns to the recordings list.
+                val indexed = app.indexSelectedFolder()
+                val suffix = if (indexed > 0) " — imported $indexed existing recordings" else ""
+                val location = resolved?.absolutePath ?: StorageVolumes.folderDisplayName(context, uriString)
+                showMessage("Save folder: $location$suffix")
             }
         }
     }

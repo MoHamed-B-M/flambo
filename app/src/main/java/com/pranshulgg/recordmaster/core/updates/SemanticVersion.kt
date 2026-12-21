@@ -45,7 +45,8 @@ data class SemanticVersion(
     }
 
     companion object {
-        private val VERSION_REGEX = Regex("""^[vV]?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:[-+](.*))?$""")
+        private val VERSION_REGEX =
+            Regex("""^[vV]?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([^-+]+))?(?:\+[^+]+)?$""")
 
         fun parse(raw: String?): SemanticVersion? {
             if (raw.isNullOrBlank()) return null
@@ -54,12 +55,9 @@ data class SemanticVersion(
             val minor = match.groupValues[2].ifBlank { "0" }.toLongOrNull() ?: return null
             val patch = match.groupValues[3].ifBlank { "0" }.toLongOrNull() ?: return null
 
-            val suffix = match.groupValues[4]
-            if (suffix.isBlank()) return SemanticVersion(major, minor, patch)
-
-            // SemVer prerelease comes before '+'; build metadata is not compared.
-            val prereleasePart = suffix.substringBefore('+').removePrefix("-")
-            val identifiers = prereleasePart
+            // The regex captures prerelease separately; build metadata after
+            // '+' is intentionally discarded and never compared.
+            val identifiers = match.groupValues[4]
                 .split('.')
                 .filter { it.isNotBlank() }
             return SemanticVersion(major, minor, patch, identifiers)

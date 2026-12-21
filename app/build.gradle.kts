@@ -51,11 +51,8 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        ndk {
-            // arm64 is the primary target; armeabi-v7a covers older 32-bit
-            // devices and x86_64 keeps emulator testing possible.
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
-        }
+        // ABI selection is handled by splits { abi { ... } } below. AGP does
+        // not allow ndk.abiFilters together with splits.abi filters.
 
         externalNativeBuild {
             cmake {
@@ -72,9 +69,21 @@ android {
         }
     }
 
+    // One APK per device ABI; no universal/x86 APKs. The in-app updater uses
+    // these exact ABI tokens to pick the matching asset from a GitHub release.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a")
+            isUniversalApk = false
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

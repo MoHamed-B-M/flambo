@@ -25,6 +25,12 @@
 - **ABI matching:** Selects `arm64-v8a` or `armeabi-v7a` APKs from `Build.SUPPORTED_ABIS` (including the older `arm64`/`armv7` names), falling back to a universal or single APK.
 - **Version comparison:** Adds semantic version comparison against `BuildConfig.VERSION_NAME` so only newer releases are reported, with JVM tests for tags, prereleases, and asset selection.
 
+### In-app direct APK updates — Phase 3
+- **APK download:** Added `ApkDownloadManager` streaming the selected APK to `external-files/Download` with a `StateFlow` for `Idle` / `Downloading` / `Downloaded` / `Installing` / `Failed` states, including byte progress.
+- **Persisted download:** The completed file path, version, and ABI are saved so the "To Be Installed" item survives sheet dismissal and app restarts.
+- **Install flow:** Handles unknown-app-sources permission (API 26+), resumes a pending install after returning from Settings, and shares the APK via the `${applicationId}.fileprovider` `ACTION_VIEW` intent.
+- **Cleanup & cancellation:** Supports cancelling an active download and deleting the downloaded APK, resetting state back to `Idle`. JVM tests cover safe file naming and progress state.
+
 ### Release size optimization
 - **Two device-specific APKs:** Release builds now split by ABI into `arm64-v8a` and `armeabi-v7a` only; the universal APK and x86/x86_64 libs are no longer produced. Each APK carries just its own native Whisper libraries.
 - **R8 full mode:** Enabled `android.enableR8.fullMode`, release minification, and resource shrinking with `proguard-android-optimize.txt`.

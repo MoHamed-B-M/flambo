@@ -42,6 +42,13 @@
 - Most likely causes: the fetch reads GitHub raw (`main` by default or `2.0` in beta) rather than the bundled asset, so local JSON edits have no effect; the manual Settings check only reports the version and never evaluates announcements; and a failed apply returns before the announcement gate despite the version having been stamped. Also covered: `showOnce` suppression of a previously dismissed id, exact-match version gating, case-sensitive JSON keys, and the welcome/crash-recovery UI blockers.
 - No behaviour change; documentation only. Recommended follow-ups are listed in the report.
 
+### Remote announcement popup — follow-up fixes
+- **Manual check can show the popup:** **Settings > Advanced > Remote control > Check for remote updates now** now runs the same version/`showOnce` gates as startup and queues a matching announcement for display (only while Remote Config is enabled).
+- **Apply failure no longer hides announcements:** A failed safe backup/apply still shows its warning, but the startup flow continues to the announcement gate instead of returning early.
+- **Bundled asset source:** The config source toggle now cycles Main → 2.0 → Bundled asset, so local edits to `app/src/main/assets/remote_config.json` can be tested without pushing to GitHub. Fetch logging covers the bundled path too.
+- **Reset seen announcement id:** Added a debug action in Remote control settings that clears the `showOnce` marker so the same announcement id can be tested again.
+- Updated JVM tests for the third source and its toggle order.
+
 # Flambo 2.0.2 (unreleased)
 
 ## What's fixed

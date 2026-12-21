@@ -55,6 +55,7 @@ import com.github.skydoves.colorpicker.compose.ColorPickerController
 import com.pranshulgg.recordmaster.R
 import com.pranshulgg.recordmaster.RecordMasterApp
 import com.pranshulgg.recordmaster.core.data.CustomFontStore
+import com.pranshulgg.recordmaster.core.data.RemoteAnnouncement
 import com.pranshulgg.recordmaster.core.domain.AnimationSpeed
 import com.pranshulgg.recordmaster.core.domain.AppFont
 import com.pranshulgg.recordmaster.helpers.PreferencesHelper
@@ -594,14 +595,20 @@ fun AutomationSettingsPage(
 @Composable
 fun RemoteControlSettingsPage(
     navController: NavController,
-    snackbarHostState: SnackbarHostState
+    snackbarHostState: SnackbarHostState,
+    onAnnouncementFound: (RemoteAnnouncement) -> Unit,
 ) {
     val app = LocalContext.current.applicationContext as RecordMasterApp
     val scope = rememberCoroutineScope()
     val showMessage = snackbarMessenger(snackbarHostState)
 
     SettingsDetailPage("Remote control", navController, snackbarHostState) {
-        RemoteControlSettingsSection(app = app, scope = scope, showMessage = showMessage)
+        RemoteControlSettingsSection(
+            app = app,
+            scope = scope,
+            showMessage = showMessage,
+            onAnnouncementFound = onAnnouncementFound,
+        )
     }
 }
 

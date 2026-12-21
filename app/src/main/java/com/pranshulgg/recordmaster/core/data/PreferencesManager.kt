@@ -214,13 +214,23 @@ class PreferencesManager(private val context: Context) {
         context.recordMasterDataStore.edit { it[Keys.SAFE_BACKUP_LAST_AT] = timestampMillis }
     }
 
-    suspend fun lastSeenRemoteAnnouncementId(): String =
+    val lastSeenRemoteAnnouncementIdFlow: Flow<String> =
         context.recordMasterDataStore.data.map {
             it[Keys.LAST_SEEN_REMOTE_ANNOUNCEMENT_ID] ?: ""
-        }.first()
+        }
+
+    suspend fun lastSeenRemoteAnnouncementId(): String =
+        lastSeenRemoteAnnouncementIdFlow.first()
 
     suspend fun setLastSeenRemoteAnnouncementId(id: String) {
         context.recordMasterDataStore.edit { it[Keys.LAST_SEEN_REMOTE_ANNOUNCEMENT_ID] = id }
+    }
+
+    /** Debug action: lets a showOnce announcement be tested again. */
+    suspend fun clearLastSeenRemoteAnnouncementId() {
+        context.recordMasterDataStore.edit {
+            it.remove(Keys.LAST_SEEN_REMOTE_ANNOUNCEMENT_ID)
+        }
     }
 
     val remoteConfigSourceFlow: Flow<RemoteConfigSource> =

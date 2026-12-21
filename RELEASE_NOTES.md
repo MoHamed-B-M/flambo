@@ -32,6 +32,11 @@
 - **showOnce gating:** `shouldShow()` now logs every input it decides on — `isEnabled`, version match, `showOnce`, the stored `lastSeenRemoteAnnouncementId`, whether the new id equals it, the final result, and the reason. `MainActivity` logs the stored seen id at startup, and the write of the seen marker is logged with its trigger. The marker is still written only after the user dismisses the dialog — never before it is shown.
 - Added JVM tests covering the exact-match version gate, wildcard targets, and showOnce suppression of a repeated id even when the announcement text changes. Unit tests now allow `android.util.Log` defaults so gating tests can run.
 
+### Remote announcement popup not showing — diagnostics (Phase 3)
+- **UI observation:** `RemoteConfigManager` is suspend-only (no StateFlow), so the announcement is held in a Compose `mutableStateOf` in `MainActivity`. A `LaunchedEffect` now reacts to that state just like a collector would and logs the moment `pendingRemoteAnnouncement` becomes non-null, with the announcement id.
+- The same effect logs exactly which UI gate is holding the popup — the 2.0 welcome dialog and/or a pending crash-recovery session — when `RemoteAnnouncementDialog` is blocked, and logs when it is actually rendered. Confirmed the dialog is rendered in the block reacting to `pendingRemoteAnnouncement`, gated by `!showAnnouncementDialog && recoverySession == null`.
+- No behaviour change; logging only. Phase 4 will consolidate all findings into a final diagnosis.
+
 # Flambo 2.0.2 (unreleased)
 
 ## What's fixed

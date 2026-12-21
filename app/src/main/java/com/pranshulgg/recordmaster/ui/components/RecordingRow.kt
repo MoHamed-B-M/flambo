@@ -663,7 +663,7 @@ fun RecordingRow(
                                                 val uri: Uri = try {
                                                     FileProvider.getUriForFile(
                                                         context,
-                                                        "${context.packageName}.provider",
+                                                        "${context.packageName}.fileprovider",
                                                         file
                                                     )
                                                 } catch (_: Exception) {

@@ -222,7 +222,7 @@ fun HomeScreen(
             selectedPaths.forEach { path ->
                 val f = File(path)
                 val uri: Uri = try {
-                    FileProvider.getUriForFile(context, "${context.packageName}.provider", f)
+                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
                 } catch (_: Exception) {
                     Uri.fromFile(f)
                 }

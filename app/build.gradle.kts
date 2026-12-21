@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 android {
@@ -168,4 +169,9 @@ dependencies {
     implementation(libs.jaudiotagger)
     implementation(libs.java.flac.encoder)
     implementation(libs.android.vorbis)
+
+    // In-app direct APK updates (release lookup, parsing, and icon loading).
+    implementation(libs.okhttp)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.coil.compose)
 }

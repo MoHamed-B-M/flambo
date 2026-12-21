@@ -295,7 +295,7 @@ fun PlayRecordingScreen(
                     onShare = {
                         try {
                             val uri: Uri = try {
-                                FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+                                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
                             } catch (_: Exception) {
                                 Uri.fromFile(file)
                             }

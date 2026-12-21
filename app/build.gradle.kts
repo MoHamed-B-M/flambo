@@ -51,11 +51,8 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        ndk {
-            // Only the two Android device ABIs are shipped. x86/x86_64 are
-            // excluded from release APKs; emulator builds can override locally.
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
-        }
+        // ABI selection is handled by splits { abi { ... } } below. AGP does
+        // not allow ndk.abiFilters together with splits.abi filters.
 
         externalNativeBuild {
             cmake {

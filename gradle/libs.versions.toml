@@ -28,6 +28,10 @@ jaudiotagger = "3.0.1"
 # MediaRecorder: pure-Java FLAC and the Android libvorbis wrapper.
 javaFlacEncoder = "0.3.8"
 androidVorbis = "1.0.6"
+# In-app direct APK updates.
+okhttp = "5.5.1"
+serializationJson = "1.9.0"
+coil = "2.7.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -64,10 +68,14 @@ androidx-documentfile = { group = "androidx.documentfile", name = "documentfile"
 jaudiotagger = { group = "net.jthink", name = "jaudiotagger", version.ref = "jaudiotagger" }
 java-flac-encoder = { group = "com.github.axet", name = "java-flac-encoder", version.ref = "javaFlacEncoder" }
 android-vorbis = { group = "com.github.axet", name = "vorbis", version.ref = "androidVorbis" }
+okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serializationJson" }
+coil-compose = { module = "io.coil-kt:coil-compose", version.ref = "coil" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 

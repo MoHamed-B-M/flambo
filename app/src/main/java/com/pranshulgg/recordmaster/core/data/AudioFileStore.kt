@@ -85,7 +85,7 @@ object AudioFileStore {
             if (!isContentUri(path)) {
                 val file = File(path)
                 if (!file.exists()) null
-                else FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+                else FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
             } else {
                 val uri = Uri.parse(path)
                 if (DocumentFile.fromSingleUri(context, uri)?.exists() == true) uri else null

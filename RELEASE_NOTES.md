@@ -37,6 +37,11 @@
 - The same effect logs exactly which UI gate is holding the popup — the 2.0 welcome dialog and/or a pending crash-recovery session — when `RemoteAnnouncementDialog` is blocked, and logs when it is actually rendered. Confirmed the dialog is rendered in the block reacting to `pendingRemoteAnnouncement`, gated by `!showAnnouncementDialog && recoverySession == null`.
 - No behaviour change; logging only. Phase 4 will consolidate all findings into a final diagnosis.
 
+### Remote announcement popup not showing — diagnostics (Phase 4, final report)
+- Added `docs/remote-announcement-diagnosis.md` with the consolidated findings: the full fetch → parse → startup → apply → version/showOnce → queue → UI-render chain, the logcat filter to trace it, and the eight places the popup can be stopped.
+- Most likely causes: the fetch reads GitHub raw (`main` by default or `2.0` in beta) rather than the bundled asset, so local JSON edits have no effect; the manual Settings check only reports the version and never evaluates announcements; and a failed apply returns before the announcement gate despite the version having been stamped. Also covered: `showOnce` suppression of a previously dismissed id, exact-match version gating, case-sensitive JSON keys, and the welcome/crash-recovery UI blockers.
+- No behaviour change; documentation only. Recommended follow-ups are listed in the report.
+
 # Flambo 2.0.2 (unreleased)
 
 ## What's fixed

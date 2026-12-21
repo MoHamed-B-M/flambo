@@ -30,3 +30,12 @@
 # jaudiotagger discovers tag readers/writers reflectively; keep the whole API.
 -keep class org.jaudiotagger.** { *; }
 -keep interface org.jaudiotagger.** { *; }
+
+# jaudiotagger and the bundled FLAC encoder also contain desktop-only
+# AWT/ImageIO/Sound/Swing references that do not exist on Android. These paths
+# are never used at runtime, so suppress their missing-JDK-class warnings while
+# keeping the Android-relevant library code above.
+-dontwarn java.awt.**
+-dontwarn javax.imageio.**
+-dontwarn javax.sound.sampled.**
+-dontwarn javax.swing.**

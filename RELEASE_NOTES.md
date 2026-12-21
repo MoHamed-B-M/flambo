@@ -17,7 +17,7 @@
 ### Release size optimization
 - **Two device-specific APKs:** Release builds now split by ABI into `arm64-v8a` and `armeabi-v7a` only; the universal APK and x86/x86_64 libs are no longer produced. Each APK carries just its own native Whisper libraries.
 - **R8 full mode:** Enabled `android.enableR8.fullMode`, release minification, and resource shrinking with `proguard-android-optimize.txt`.
-- **Keep rules:** The Whisper JNI bridge (`WhisperEngine` and native method names) and `org.jaudiotagger.**` are preserved so reflection/JNI still work after shrinking.
+- **Keep rules:** The Whisper JNI bridge (`WhisperEngine` and native method names) and `org.jaudiotagger.**` are preserved so reflection/JNI still work after shrinking; desktop-only AWT/ImageIO/Sound references in those libraries are explicitly suppressed so Android release shrinking succeeds.
 
 ### Beta feedback fixes (in progress)
 - **Legacy shortcut compatibility (Phase 1):** Added manifest aliases for pre-2.0 shortcut/automation component names (including `com.flambo.recorder.ui.ShortcutHandlerActivity`) so old Key Mapper/launcher shortcuts resolve to the new activities. Automation enable/disable now applies to legacy alias components too.

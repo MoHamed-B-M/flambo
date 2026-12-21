@@ -607,6 +607,40 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
+                // Phase 3 UI observation: RemoteConfigManager is a suspend-only
+                // class (no StateFlow to collect), so the announcement state is a
+                // Compose mutableStateOf in MainActivity. This effect reacts to
+                // that state exactly as a collector would and logs the moment it
+                // becomes non-null, plus whichever dialog gate is holding it.
+                LaunchedEffect(
+                    pendingRemoteAnnouncement,
+                    showAnnouncementDialog,
+                    recoverySession
+                ) {
+                    val announcement = pendingRemoteAnnouncement ?: return@LaunchedEffect
+                    RemoteConfigLogging.logAnnouncement(
+                        ANNOUNCEMENT_DIAG_TAG,
+                        "UI observed state change",
+                        announcement
+                    )
+                    val blockers = buildList<String> {
+                        if (showAnnouncementDialog) add("2.0 welcome dialog")
+                        if (recoverySession != null) add("pending crash recovery")
+                    }
+                    if (blockers.isEmpty()) {
+                        Log.d(
+                            ANNOUNCEMENT_DIAG_TAG,
+                            "RemoteAnnouncementDialog rendered for id='${announcement.id}'"
+                        )
+                    } else {
+                        Log.w(
+                            ANNOUNCEMENT_DIAG_TAG,
+                            "RemoteAnnouncementDialog NOT rendered for id='${announcement.id}' · " +
+                                "blockedBy=$blockers"
+                        )
+                    }
+                }
+
                 // The 2.0 welcome is topmost, but never stacked on the crash
                 // prompt: recovery takes priority, the welcome returns after it.
                 if (showAnnouncementDialog && recoverySession == null && pendingRemoteAnnouncement == null) {

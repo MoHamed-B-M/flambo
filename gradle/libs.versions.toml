@@ -29,7 +29,8 @@ jaudiotagger = "3.0.1"
 javaFlacEncoder = "0.3.8"
 androidVorbis = "1.0.6"
 # In-app direct APK updates.
-okhttp = "5.5.1"
+# 5.5.x needs compileSdk 37; 5.4.0 is the newest release compatible with compileSdk 36.
+okhttp = "5.4.0"
 serializationJson = "1.9.0"
 coil = "2.7.0"
 

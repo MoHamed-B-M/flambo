@@ -19,6 +19,12 @@
 - **FileProvider:** The app now uses the `${applicationId}.fileprovider` authority for shared files, with an explicit `apk_updates` path for APKs downloaded into `external-files/Download`. Existing recording shares were migrated to the new authority.
 - **Dependencies:** Added OkHttp, kotlinx.serialization JSON, and Coil Compose as the foundation for release lookup, parsing, and release-note imagery.
 
+### In-app direct APK updates — Phase 2
+- **Release lookup:** Added `GitHubUpdateService` using the GitHub Releases API with stable-by-default filtering and an option to include pre-releases.
+- **Release parsing:** Parses tags, release notes, web links, and APK asset names/URLs/sizes with kotlinx.serialization.
+- **ABI matching:** Selects `arm64-v8a` or `armeabi-v7a` APKs from `Build.SUPPORTED_ABIS` (including the older `arm64`/`armv7` names), falling back to a universal or single APK.
+- **Version comparison:** Adds semantic version comparison against `BuildConfig.VERSION_NAME` so only newer releases are reported, with JVM tests for tags, prereleases, and asset selection.
+
 ### Release size optimization
 - **Two device-specific APKs:** Release builds now split by ABI into `arm64-v8a` and `armeabi-v7a` only; the universal APK and x86/x86_64 libs are no longer produced. Each APK carries just its own native Whisper libraries.
 - **R8 full mode:** Enabled `android.enableR8.fullMode`, release minification, and resource shrinking with `proguard-android-optimize.txt`.

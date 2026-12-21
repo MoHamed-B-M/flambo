@@ -19,3 +19,14 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Whisper.cpp JNI bridge: native method names must stay stable so the loaded
+# .so can resolve them, and the bridge class must survive full-mode R8.
+-keep class com.pranshulgg.recordmaster.core.stt.WhisperEngine { *; }
+-keepclasseswithmembernames class * {
+    native <methods>;
+}
+
+# jaudiotagger discovers tag readers/writers reflectively; keep the whole API.
+-keep class org.jaudiotagger.** { *; }
+-keep interface org.jaudiotagger.** { *; }

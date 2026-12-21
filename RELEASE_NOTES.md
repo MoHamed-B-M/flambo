@@ -14,6 +14,11 @@
 - **Remote hardening:** Failed/unavailable remote config reads no longer trigger the apply overlay or fake fetch stamps, and startup remote flow is gated to enabled + Home. Added JVM tests for announcement version/show-once rules and remote-toggle startup gating; recovery/backup paths keep explicit logs.
 - **Remote config source toggle:** Remote config can be fetched from GitHub `main` (stable, default) or `2.0` (beta) via a Settings toggle; manual check and startup apply use the selected source. Failed/offline fetches still show no overlay and do not stamp fake state. A popup example config is included at `app/src/main/assets/remote_config.popup.example.json`.
 
+### Release size optimization
+- **Two device-specific APKs:** Release builds now split by ABI into `arm64-v8a` and `armeabi-v7a` only; the universal APK and x86/x86_64 libs are no longer produced. Each APK carries just its own native Whisper libraries.
+- **R8 full mode:** Enabled `android.enableR8.fullMode`, release minification, and resource shrinking with `proguard-android-optimize.txt`.
+- **Keep rules:** The Whisper JNI bridge (`WhisperEngine` and native method names) and `org.jaudiotagger.**` are preserved so reflection/JNI still work after shrinking.
+
 ### Beta feedback fixes (in progress)
 - **Legacy shortcut compatibility (Phase 1):** Added manifest aliases for pre-2.0 shortcut/automation component names (including `com.flambo.recorder.ui.ShortcutHandlerActivity`) so old Key Mapper/launcher shortcuts resolve to the new activities. Automation enable/disable now applies to legacy alias components too.
 - **Import existing recordings from selected folder (Phase 2):** Selecting a default recordings folder (including SAF-picked folders) now scans and imports existing supported audio files (`.m4a`, `.mp3`, `.wav`, `.ogg`, `.flac`, `.aac`, etc.) into Room with metadata (name, duration, size, modified time). Already-indexed files are skipped; SAF trees are scanned recursively (excluding `garbage/` and temp/enhanced duplicates).

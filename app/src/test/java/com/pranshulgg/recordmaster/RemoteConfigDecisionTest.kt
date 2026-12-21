@@ -152,7 +152,16 @@ class RemoteConfigDecisionTest {
         assertEquals(RemoteConfigSource.MAIN, RemoteConfigSource.fromId("unknown"))
         assertEquals(RemoteConfigSource.MAIN, RemoteConfigSource.fromId("main"))
         assertEquals(RemoteConfigSource.TWO_DOT_ZERO, RemoteConfigSource.fromId("2.0"))
+        assertEquals(RemoteConfigSource.BUNDLED, RemoteConfigSource.fromId("bundled"))
         assertTrue(RemoteConfigSource.MAIN.url.contains("/main/"))
         assertTrue(RemoteConfigSource.TWO_DOT_ZERO.url.contains("/2.0/"))
+        assertTrue(RemoteConfigSource.BUNDLED.url.contains("remote_config.json"))
+    }
+
+    @Test
+    fun configSourceToggleCyclesThroughAllThreeSources() {
+        assertEquals(RemoteConfigSource.TWO_DOT_ZERO, RemoteConfigSource.MAIN.next())
+        assertEquals(RemoteConfigSource.BUNDLED, RemoteConfigSource.TWO_DOT_ZERO.next())
+        assertEquals(RemoteConfigSource.MAIN, RemoteConfigSource.BUNDLED.next())
     }
 }

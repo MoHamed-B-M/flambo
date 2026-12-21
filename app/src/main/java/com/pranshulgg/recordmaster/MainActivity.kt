@@ -211,7 +211,7 @@ class MainActivity : ComponentActivity() {
                 val source = runCatching { app.prefs.remoteConfigSource() }
                     .getOrDefault(RemoteConfigSource.DEFAULT)
                 val config = withContext(Dispatchers.IO) {
-                    RemoteConfigJson.fetchOrNull(source)
+                    RemoteConfigJson.fetchOrNull(applicationContext, source)
                 }
                 if (config == null) {
                     Log.w("RemoteConfig", "Startup fetch skipped: ${source.label} unavailable")
@@ -251,7 +251,9 @@ class MainActivity : ComponentActivity() {
                     remoteApplyProgress = 0f
                     if (result is RemoteApplyResult.Failed) {
                         SnackbarManager.showMessage("Remote update skipped: ${result.message}")
-                        return@LaunchedEffect
+                        // A failed backup/apply must not silently hide an
+                        // announcement: the version is already stamped, so keep
+                        // going through the same version/showOnce gates below.
                     }
                 }
 
@@ -514,7 +516,10 @@ class MainActivity : ComponentActivity() {
                     composable("SettingsRemoteControl") {
                         RemoteControlSettingsPage(
                             navController = navController,
-                            snackbarHostState = snackbarHostState
+                            snackbarHostState = snackbarHostState,
+                            onAnnouncementFound = { announcement ->
+                                pendingRemoteAnnouncement = announcement
+                            },
                         )
                     }
                     composable("SettingsStorage") {

@@ -134,7 +134,20 @@ enum class RemoteConfigSource(
         id = "2.0",
         label = "2.0 (beta)",
         url = "https://raw.githubusercontent.com/MoHamed-B-M/flambo/2.0/app/src/main/assets/remote_config.json",
+    ),
+    /** Reads the JSON shipped inside the app, so local edits can be tested. */
+    BUNDLED(
+        id = "bundled",
+        label = "Bundled asset (local)",
+        url = "app/src/main/assets/remote_config.json",
     );
+
+    /** Source order used by the Settings toggle. */
+    fun next(): RemoteConfigSource = when (this) {
+        MAIN -> TWO_DOT_ZERO
+        TWO_DOT_ZERO -> BUNDLED
+        BUNDLED -> MAIN
+    }
 
     companion object {
         val DEFAULT: RemoteConfigSource = MAIN
@@ -263,7 +276,25 @@ object RemoteConfigJson {
         Log.w(TAG, "Could not read bundled remote config", error)
     }.getOrNull()
 
-    suspend fun fetchOrNull(source: RemoteConfigSource): RemoteConfig? = withContext(Dispatchers.IO) {
+    /**
+     * Loads config from the selected source. [RemoteConfigSource.BUNDLED] reads
+     * the shipped asset; the other sources fetch from GitHub raw. Returns null
+     * on a missing/unreadable payload so callers never stamp a fake fetch.
+     */
+    suspend fun fetchOrNull(
+        context: Context,
+        source: RemoteConfigSource,
+    ): RemoteConfig? = withContext(Dispatchers.IO) {
+        if (source == RemoteConfigSource.BUNDLED) {
+            val parsed = fromAssetOrNull(context)
+            if (parsed == null) {
+                Log.w(TAG, "Could not fetch remote config from the bundled asset")
+                return@withContext null
+            }
+            RemoteConfigLogging.logRawJson(TAG, "Fetched from bundled", RemoteConfig.ASSET_NAME)
+            RemoteConfigLogging.logConfig(TAG, "Fetched from bundled", parsed)
+            return@withContext parsed
+        }
         runCatching {
             val connection = (URL(source.url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 10_000

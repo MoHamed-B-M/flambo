@@ -22,11 +22,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
+import com.pranshulgg.recordmaster.BuildConfig
 import com.pranshulgg.recordmaster.R
 import com.pranshulgg.recordmaster.RecordMasterApp
 import com.pranshulgg.recordmaster.core.audio.EnhanceStrength
 import com.pranshulgg.recordmaster.core.data.PreferencesManager
 import com.pranshulgg.recordmaster.core.data.AppName
+import com.pranshulgg.recordmaster.core.data.RemoteAnnouncement
 import com.pranshulgg.recordmaster.core.data.RemoteConfigJson
 import com.pranshulgg.recordmaster.core.data.RemoteConfigSource
 import com.pranshulgg.recordmaster.core.data.StorageVolumes
@@ -489,13 +491,15 @@ const val REMOTE_CONTROL_WARNING: String =
 fun RemoteControlSettingsSection(
     app: RecordMasterApp,
     scope: CoroutineScope,
-    showMessage: suspend (String) -> Unit
+    showMessage: suspend (String) -> Unit,
+    onAnnouncementFound: (RemoteAnnouncement) -> Unit,
 ) {
     val context = LocalContext.current
     val enabled by app.prefs.remoteControlEnabledFlow.collectAsState(initial = false)
     val lastFetchAt by app.prefs.lastRemoteFetchAtFlow.collectAsState(initial = 0L)
     val configVersion by app.prefs.lastRemoteConfigVersionFlow.collectAsState(initial = "")
     val remoteSource by app.prefs.remoteConfigSourceFlow.collectAsState(initial = RemoteConfigSource.DEFAULT)
+    val lastSeenAnnouncementId by app.prefs.lastSeenRemoteAnnouncementIdFlow.collectAsState(initial = "")
     var pendingSource by remember { mutableStateOf<RemoteConfigSource?>(null) }
     var pendingEnable by remember { mutableStateOf(false) }
     var pendingRecover by remember { mutableStateOf(false) }
@@ -555,7 +559,9 @@ fun RemoteControlSettingsSection(
             title = { Text("Switch remote config source?") },
             text = {
                 Text(
-                    "Use ${target.label} for remote config checks?\n\n${target.url}\n\nMain is recommended for most users. 2.0 is for beta/testing."
+                    "Use ${target.label} for remote config checks?\n\n${target.url}\n\n" +
+                        "Main is recommended for most users. 2.0 is for beta/testing. " +
+                        "Bundled reads the JSON shipped inside the app, for local testing."
                 )
             },
             confirmButton = {
@@ -665,11 +671,7 @@ fun RemoteControlSettingsSection(
                     leading = { SettingsTileIcon(R.drawable.swap_vert_24px) },
                     title = "Config source",
                     description = "Current: $sourceLabel (tap to switch)",
-                    onClick = {
-                        pendingSource =
-                            if (remoteSource == RemoteConfigSource.MAIN) RemoteConfigSource.TWO_DOT_ZERO
-                            else RemoteConfigSource.MAIN
-                    }
+                    onClick = { pendingSource = remoteSource.next() }
                 ),
                 SettingTile.ActionTile(
                     leading = { SettingsTileIcon(R.drawable.refresh_24px) },
@@ -678,14 +680,44 @@ fun RemoteControlSettingsSection(
                     onClick = {
                         scope.launch {
                             val source = app.prefs.remoteConfigSource()
-                            val config = RemoteConfigJson.fetchOrNull(source)
+                            val config = RemoteConfigJson.fetchOrNull(
+                                context.applicationContext ?: context,
+                                source,
+                            )
                             if (config == null) {
                                 showMessage("Could not fetch remote config from ${source.label}. Check your connection.")
                                 return@launch
                             }
                             app.prefs.setLastRemoteFetchAt(System.currentTimeMillis())
                             app.prefs.setLastRemoteConfigVersion(config.configVersion)
-                            showMessage("Remote config checked · ${source.label} · version ${config.configVersion}")
+                            val summary = "Remote config checked · ${source.label} · version ${config.configVersion}"
+                            val announcement = config.announcement
+                            when {
+                                !enabled -> showMessage("$summary · enable Remote Config to see announcements")
+                                announcement != null && announcement.shouldShow(
+                                    BuildConfig.VERSION_NAME,
+                                    app.prefs.lastSeenRemoteAnnouncementId(),
+                                ) -> {
+                                    onAnnouncementFound(announcement)
+                                    showMessage("$summary · announcement ready")
+                                }
+                                else -> showMessage("$summary · no new announcement")
+                            }
+                        }
+                    }
+                ),
+                SettingTile.ActionTile(
+                    leading = { SettingsTileIcon(R.drawable.bug_report_24px) },
+                    title = "Reset seen announcement id",
+                    description = if (lastSeenAnnouncementId.isBlank()) {
+                        "No announcement marked as seen"
+                    } else {
+                        "Current: $lastSeenAnnouncementId · tap to clear"
+                    },
+                    onClick = {
+                        scope.launch {
+                            app.prefs.clearLastSeenRemoteAnnouncementId()
+                            showMessage("Seen announcement id cleared. A showOnce announcement can appear again.")
                         }
                     }
                 )

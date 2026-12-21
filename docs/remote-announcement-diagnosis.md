@@ -57,9 +57,11 @@ adb logcat -s RemoteConfigJson:* RemoteConfigManager:* RemoteAnnouncement:* Remo
 
 `RemoteAnnouncementDialog` renders only when `!showAnnouncementDialog && recoverySession == null`. Phase 3 logs the blockers. This is usually transient (welcome dialog or crash recovery open) rather than a permanent suppression.
 
-## Recommended follow-ups (not part of the diagnostics)
+## Follow-ups
 
-1. Let the manual Settings check surface the announcement too, using the same `shouldShow()` gate.
-2. Move the announcement gate before the apply result check, or continue to it when apply fails, so a backup failure cannot silently hide the popup.
-3. Add a selectable "bundled asset" remote source for local testing, or document that testing requires pushing the asset to the chosen GitHub branch.
-4. Consider a debug "reset seen announcement id" action for re-testing `showOnce` ids.
+All four follow-ups from this report have since been implemented:
+
+1. The manual Settings check now runs the same `shouldShow()` gate and queues a matching announcement for display.
+2. A failed apply no longer returns before the announcement gate; the warning is still shown.
+3. A **Bundled asset (local)** source was added to the source toggle, reading `app/src/main/assets/remote_config.json`.
+4. A **Reset seen announcement id** debug action clears the `showOnce` marker for re-testing.

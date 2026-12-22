@@ -37,7 +37,13 @@ class GitHubUpdateService(
         try {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    return@withContext UpdateCheckResult.Failed("GitHub returned HTTP ${response.code}")
+                    return@withContext UpdateCheckResult.Failed(
+                        if (response.code == 429 || response.code >= 500) {
+                            "GitHub is temporarily unavailable. Try again later."
+                        } else {
+                            "GitHub returned HTTP ${response.code}"
+                        }
+                    )
                 }
 
                 val body = response.body?.string().orEmpty()
@@ -82,7 +88,7 @@ class GitHubUpdateService(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            UpdateCheckResult.Failed(error.message ?: "Update check failed")
+            UpdateCheckResult.Failed(UpdateErrorMessages.friendlyCheckError(error))
         }
     }
 

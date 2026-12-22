@@ -8,6 +8,7 @@ import android.os.Environment
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.core.content.edit
+import com.pranshulgg.recordmaster.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -31,6 +32,8 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * The state flow is process-scoped so the downloaded file remains the visible
  * "To Be Installed" item when the update sheet is dismissed and reopened.
+ * A monotonic generation counter keeps a cancelled or superseded download from
+ * clobbering the state of a newer one.
  */
 object ApkDownloadManager {
 
@@ -42,6 +45,7 @@ object ApkDownloadManager {
     private const val APK_MIME = "application/vnd.android.package-archive"
     private const val CHUNK_SIZE = 64 * 1024
     private const val PROGRESS_INTERVAL_MS = 100L
+    private const val MIN_APK_BYTES = 22L // ZIP end-of-central-directory record
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -53,6 +57,8 @@ object ApkDownloadManager {
     private val _state = MutableStateFlow(ApkDownloadState())
     val state: StateFlow<ApkDownloadState> = _state.asStateFlow()
 
+    private val generation = AtomicLong(0L)
+
     @Volatile
     private var activeJob: Job? = null
 
@@ -62,44 +68,84 @@ object ApkDownloadManager {
     @Volatile
     private var activeFile: File? = null
 
-    /** Restores the last completed download into memory, e.g. on app start. */
-    fun restore(context: Context) {
+    /**
+     * Restores the last completed download into memory, e.g. on app start.
+     * A downloaded APK that is no longer newer than the installed version is
+     * removed instead of offering an already-installed update.
+     */
+    fun restore(
+        context: Context,
+        installedVersion: String = BuildConfig.VERSION_NAME,
+    ) {
         if (_state.value.status == ApkDownloadStatus.DOWNLOADING ||
             _state.value.status == ApkDownloadStatus.INSTALLING
         ) {
             return
         }
+        cleanupIfAlreadyInstalled(context, installedVersion)
         val file = storedFile(context)
         if (file == null) {
             if (_state.value.status != ApkDownloadStatus.IDLE) resetState()
             return
         }
+        val prefs = prefs(context)
         _state.value = readyState(
             file = file,
-            version = prefs(context).getString(KEY_DOWNLOADED_VERSION, null),
-            abi = prefs(context).getString(KEY_DOWNLOADED_ABI, null),
+            version = prefs.getString(KEY_DOWNLOADED_VERSION, null),
+            abi = prefs.getString(KEY_DOWNLOADED_ABI, null),
         )
+    }
+
+    /**
+     * Deletes a downloaded APK once the app has been updated to that version
+     * (or a newer one). Returns true when a stale file was removed.
+     */
+    fun cleanupIfAlreadyInstalled(
+        context: Context,
+        installedVersion: String = BuildConfig.VERSION_NAME,
+    ): Boolean {
+        if (_state.value.status == ApkDownloadStatus.DOWNLOADING ||
+            _state.value.status == ApkDownloadStatus.INSTALLING
+        ) {
+            return false
+        }
+        val file = storedFile(context)
+        if (file == null) {
+            clearDownloadedPrefs(context)
+            return false
+        }
+        val storedVersion = prefs(context).getString(KEY_DOWNLOADED_VERSION, null)
+        val isStale = UpdateErrorMessages.isStaleDownloadedVersion(storedVersion, installedVersion) ||
+            (storedVersion.isNullOrBlank() &&
+                archiveVersion(context, file)?.let {
+                    UpdateErrorMessages.isStaleDownloadedVersion(it, installedVersion)
+                } == true)
+        if (!isStale) return false
+        deleteDownloadedApk(context)
+        return true
     }
 
     /** Downloads [update]'s matched APK. Returns null on failure or cancellation. */
     suspend fun download(context: Context, update: AvailableUpdate): File? {
         cancelDownload()
+        val myGeneration = generation.incrementAndGet()
         return withContext(Dispatchers.IO) {
-            val thisJob = coroutineContext[Job]
-            activeJob = thisJob
+            activeJob = coroutineContext[Job]
             var partial: File? = null
             try {
-                val directory = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
-                    ?: File(context.filesDir, Environment.DIRECTORY_DOWNLOADS)
+                val directory = try {
+                    context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                        ?: File(context.filesDir, Environment.DIRECTORY_DOWNLOADS)
+                } catch (error: Exception) {
+                    throw DownloadStorageFailure("Cannot open the update download folder.", error)
+                }
                 if (!directory.exists() && !directory.mkdirs()) {
-                    failDownload("Cannot create the update download folder.")
-                    return@withContext null
+                    throw DownloadStorageFailure("Cannot create the update download folder.")
                 }
 
                 val expectedBytes = update.asset.sizeBytes
                 if (expectedBytes > 0L && directory.usableSpace < expectedBytes) {
-                    failDownload("Not enough free storage to download this update.")
-                    return@withContext null
+                    throw DownloadStorageFailure("Not enough free storage to download this update.")
                 }
 
                 val fileName = UpdateFileNames.apk(update.asset.abi, update.latestVersion)
@@ -107,7 +153,13 @@ object ApkDownloadManager {
                 val tempFile = File(directory, "$fileName.part")
                 partial = tempFile
                 activeFile = tempFile
-                tempFile.delete()
+                try {
+                    if (tempFile.exists() && !tempFile.delete()) {
+                        throw DownloadStorageFailure("Cannot replace the older temporary update file.")
+                    }
+                } catch (error: IOException) {
+                    throw DownloadStorageFailure("Cannot prepare the update file.", error)
+                }
 
                 val request = Request.Builder()
                     .url(update.asset.url)
@@ -118,62 +170,91 @@ object ApkDownloadManager {
 
                 call.execute().use { response ->
                     if (!response.isSuccessful) {
-                        failDownload("Download failed with HTTP ${response.code}.")
-                        return@withContext null
+                        throw DownloadHttpFailure(response.code)
                     }
                     val body = response.body
-                    if (body == null) {
-                        failDownload("The update server returned an empty response.")
-                        return@withContext null
-                    }
+                        ?: throw DownloadNetworkFailure("The update server returned an empty response.")
 
                     val totalBytes = when {
                         body.contentLength() > 0L -> body.contentLength()
                         expectedBytes > 0L -> expectedBytes
                         else -> 0L
                     }
-                    _state.value = ApkDownloadState(
-                        status = ApkDownloadStatus.DOWNLOADING,
-                        downloadedBytes = 0L,
-                        totalBytes = totalBytes,
-                        version = update.latestVersion,
-                        abi = update.asset.abi,
-                    )
+                    if (isCurrent(myGeneration)) {
+                        _state.value = ApkDownloadState(
+                            status = ApkDownloadStatus.DOWNLOADING,
+                            downloadedBytes = 0L,
+                            totalBytes = totalBytes,
+                            version = update.latestVersion,
+                            abi = update.asset.abi,
+                        )
+                    }
 
                     val lastEmitMs = AtomicLong(0L)
                     var downloadedBytes = 0L
                     body.source().use { source ->
-                        tempFile.sink().buffer().use { sink ->
-                            val buffer = ByteArray(CHUNK_SIZE)
-                            while (true) {
-                                ensureActive()
-                                val read = source.read(buffer, 0, buffer.size)
-                                if (read == -1) break
-                                sink.write(buffer, 0, read)
-                                downloadedBytes += read
+                        try {
+                            tempFile.sink().buffer().use { sink ->
+                                val buffer = ByteArray(CHUNK_SIZE)
+                                while (true) {
+                                    ensureActive()
+                                    val read = try {
+                                        source.read(buffer, 0, buffer.size)
+                                    } catch (error: IOException) {
+                                        throw DownloadNetworkFailure("Connection lost while downloading.", error)
+                                    }
+                                    if (read == -1) break
+                                    try {
+                                        sink.write(buffer, 0, read)
+                                    } catch (error: IOException) {
+                                        throw DownloadStorageFailure("Could not write the update file.", error)
+                                    }
+                                    downloadedBytes += read
 
-                                val now = System.currentTimeMillis()
-                                if (now - lastEmitMs.get() >= PROGRESS_INTERVAL_MS ||
-                                    (totalBytes > 0L && downloadedBytes >= totalBytes)
-                                ) {
-                                    lastEmitMs.set(now)
-                                    _state.value = _state.value.copy(
-                                        downloadedBytes = downloadedBytes,
-                                        totalBytes = totalBytes,
-                                    )
+                                    val now = System.currentTimeMillis()
+                                    if (isCurrent(myGeneration) &&
+                                        (now - lastEmitMs.get() >= PROGRESS_INTERVAL_MS ||
+                                            (totalBytes > 0L && downloadedBytes >= totalBytes))
+                                    ) {
+                                        lastEmitMs.set(now)
+                                        _state.value = _state.value.copy(
+                                            downloadedBytes = downloadedBytes,
+                                            totalBytes = totalBytes,
+                                        )
+                                    }
+                                }
+                                try {
+                                    sink.flush()
+                                } catch (error: IOException) {
+                                    throw DownloadStorageFailure("Could not finish writing the update file.", error)
                                 }
                             }
-                            sink.flush()
+                        } catch (error: IOException) {
+                            // Closing the sink can also fail on a full disk.
+                            if (error is DownloadNetworkFailure || error is DownloadStorageFailure) throw error
+                            throw DownloadStorageFailure("Could not finish writing the update file.", error)
                         }
                     }
 
-                    if (finalFile.exists() && !finalFile.delete()) {
-                        failDownload("Cannot replace the older downloaded APK.")
-                        return@withContext null
+                    if (downloadedBytes < MIN_APK_BYTES ||
+                        (expectedBytes > 0L && downloadedBytes < expectedBytes)
+                    ) {
+                        throw DownloadValidationFailure(UpdateErrorMessages.INCOMPLETE)
                     }
-                    if (!tempFile.renameTo(finalFile)) {
-                        tempFile.copyTo(finalFile, overwrite = true)
-                        tempFile.delete()
+                    if (!isValidApk(tempFile)) {
+                        throw DownloadValidationFailure(UpdateErrorMessages.INVALID_APK)
+                    }
+
+                    try {
+                        if (finalFile.exists() && !finalFile.delete()) {
+                            throw DownloadStorageFailure("Cannot replace the older downloaded APK.")
+                        }
+                        if (!tempFile.renameTo(finalFile)) {
+                            tempFile.copyTo(finalFile, overwrite = true)
+                            tempFile.delete()
+                        }
+                    } catch (error: IOException) {
+                        throw DownloadStorageFailure("Cannot save the downloaded APK.", error)
                     }
                 }
 
@@ -185,28 +266,26 @@ object ApkDownloadManager {
                     putString(KEY_DOWNLOADED_ABI, update.asset.abi)
                     remove(KEY_PENDING_VERSION)
                 }
-                _state.value = readyState(
-                    file = finalFile,
-                    version = update.latestVersion,
-                    abi = update.asset.abi,
-                )
+                if (isCurrent(myGeneration)) {
+                    _state.value = readyState(
+                        file = finalFile,
+                        version = update.latestVersion,
+                        abi = update.asset.abi,
+                    )
+                }
                 finalFile
             } catch (error: CancellationException) {
-                if (activeJob === thisJob) {
-                    partial?.delete()
-                    resetState()
-                }
+                runCatching { partial?.delete() }
+                if (isCurrent(myGeneration)) resetState()
                 null
             } catch (error: Exception) {
-                if (activeJob === thisJob) {
-                    partial?.delete()
-                    failDownload(friendlyError(error))
+                runCatching { partial?.delete() }
+                if (isCurrent(myGeneration)) {
+                    failDownload(UpdateErrorMessages.friendlyDownloadError(error))
                 }
                 null
             } finally {
-                // A newer download may have replaced this job; don't clear its
-                // references when an older, cancelled job unwinds.
-                if (activeJob === thisJob) {
+                if (isCurrent(myGeneration)) {
                     activeCall = null
                     activeJob = null
                     activeFile = null
@@ -216,12 +295,14 @@ object ApkDownloadManager {
     }
 
     fun cancelDownload() {
-        activeCall?.cancel()
-        activeJob?.cancel()
-        activeFile?.delete()
+        generation.incrementAndGet()
+        val call = activeCall
+        val job = activeJob
         activeCall = null
         activeJob = null
         activeFile = null
+        runCatching { call?.cancel() }
+        runCatching { job?.cancel() }
         if (_state.value.status == ApkDownloadStatus.DOWNLOADING) resetState()
     }
 
@@ -235,29 +316,42 @@ object ApkDownloadManager {
      * Starts the installer, or sends the user to "Install unknown apps" and
      * remembers the attempt so [resumePendingInstall] can finish it on return.
      */
-    fun installApk(context: Context, file: File): InstallOutcome {
+    fun installApk(
+        context: Context,
+        file: File,
+        allowSettingsPrompt: Boolean = true,
+    ): InstallOutcome {
         if (!file.isFile) {
+            clearDownloadedPrefs(context)
+            clearPendingInstall(context)
             failDownload("The downloaded APK no longer exists. Download it again.")
             return InstallOutcome.Failed("The downloaded APK no longer exists.")
         }
-        _state.value = _state.value.copy(
-            status = ApkDownloadStatus.INSTALLING,
-            downloadedBytes = file.length(),
-            totalBytes = file.length(),
-            file = file,
-            error = null,
-        )
+        if (_state.value.status != ApkDownloadStatus.DOWNLOADING) {
+            _state.value = _state.value.copy(
+                status = ApkDownloadStatus.INSTALLING,
+                downloadedBytes = file.length(),
+                totalBytes = file.length(),
+                file = file,
+                error = null,
+            )
+        }
 
         return try {
             if (!canInstallUnknownApps(context)) {
                 markPendingInstall(context, _state.value.version.orEmpty())
-                val settingsIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
-                    data = Uri.parse("package:${context.packageName}")
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (!allowSettingsPrompt) {
+                    _state.value = _state.value.copy(status = ApkDownloadStatus.DOWNLOADED)
+                    InstallOutcome.PermissionRequired
+                } else {
+                    val settingsIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                        data = Uri.parse("package:${context.packageName}")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(settingsIntent)
+                    _state.value = _state.value.copy(status = ApkDownloadStatus.DOWNLOADED)
+                    InstallOutcome.PermissionRequired
                 }
-                context.startActivity(settingsIntent)
-                _state.value = _state.value.copy(status = ApkDownloadStatus.DOWNLOADED)
-                InstallOutcome.PermissionRequired
             } else {
                 val uri = FileProvider.getUriForFile(
                     context,
@@ -274,22 +368,24 @@ object ApkDownloadManager {
                 InstallOutcome.Launched
             }
         } catch (error: Exception) {
-            val message = error.message?.takeIf { it.isNotBlank() }
-                ?: "Could not start the installer."
-            _state.value = _state.value.copy(
-                status = ApkDownloadStatus.FAILED,
-                error = message,
-            )
+            val message = UpdateErrorMessages.friendlyInstallError(error)
+            clearPendingInstall(context)
+            failDownload(message)
             InstallOutcome.Failed(message)
         }
     }
 
-    /** Completes a pending install after the user returns from system settings. */
+    /**
+     * Completes a pending install after the user returns from system settings.
+     * Never reopens Settings if permission is still denied, so returning from
+     * the settings screen cannot loop or crash.
+     */
     fun resumePendingInstall(context: Context): InstallOutcome {
         val version = pendingInstallVersion(context) ?: return InstallOutcome.NotPending
         val file = _state.value.file?.takeIf { it.isFile } ?: storedFile(context)
         if (file == null) {
             clearPendingInstall(context)
+            clearDownloadedPrefs(context)
             failDownload("The downloaded APK no longer exists. Download it again.")
             return InstallOutcome.Failed("The downloaded APK no longer exists.")
         }
@@ -298,8 +394,7 @@ object ApkDownloadManager {
         ) {
             _state.value = readyState(file, version, _state.value.abi)
         }
-        // If permission is still denied, installApk reopens settings without crashing.
-        return installApk(context, file)
+        return installApk(context, file, allowSettingsPrompt = false)
     }
 
     fun pendingInstallVersion(context: Context): String? {
@@ -317,15 +412,38 @@ object ApkDownloadManager {
     /** Deletes the downloaded APK and clears the flow back to Idle. */
     fun deleteDownloadedApk(context: Context) {
         cancelDownload()
-        _state.value.file?.delete()
-        storedFile(context)?.delete()
+        runCatching { _state.value.file?.delete() }
+        runCatching { storedFile(context)?.delete() }
+        clearDownloadedPrefs(context)
+        resetState()
+    }
+
+    private fun isCurrent(expectedGeneration: Long): Boolean =
+        generation.get() == expectedGeneration
+
+    private fun isValidApk(file: File): Boolean {
+        if (file.length() < MIN_APK_BYTES) return false
+        val header = ByteArray(4)
+        return try {
+            file.inputStream().use { it.read(header) == header.size &&
+                UpdateErrorMessages.hasApkSignature(header) }
+        } catch (_: IOException) {
+            false
+        }
+    }
+
+    /** Best-effort version lookup for a downloaded APK when metadata is missing. */
+    private fun archiveVersion(context: Context, file: File): String? = runCatching {
+        @Suppress("DEPRECATION")
+        context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)?.versionName
+    }.getOrNull()
+
+    private fun clearDownloadedPrefs(context: Context) {
         prefs(context).edit {
             remove(KEY_DOWNLOADED_PATH)
             remove(KEY_DOWNLOADED_VERSION)
             remove(KEY_DOWNLOADED_ABI)
-            remove(KEY_PENDING_VERSION)
         }
-        resetState()
     }
 
     private fun storedFile(context: Context): File? {
@@ -351,12 +469,6 @@ object ApkDownloadManager {
             status = ApkDownloadStatus.FAILED,
             error = message,
         )
-    }
-
-    private fun friendlyError(error: Exception): String = when (error) {
-        is IOException -> "Network error while downloading. Check your connection and try again."
-        is SecurityException -> "Flambo cannot write the update file. Check storage permissions."
-        else -> error.message?.takeIf { it.isNotBlank() } ?: "Update download failed."
     }
 
     private fun prefs(context: Context) =

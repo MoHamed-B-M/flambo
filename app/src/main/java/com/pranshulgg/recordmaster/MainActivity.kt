@@ -49,6 +49,7 @@ import com.pranshulgg.recordmaster.core.updates.ApkDownloadManager
 import com.pranshulgg.recordmaster.core.updates.InAppUpdateManager
 import com.pranshulgg.recordmaster.core.updates.InstallOutcome
 import com.pranshulgg.recordmaster.core.updates.UpdateCheckResult
+import com.pranshulgg.recordmaster.core.updates.UpdateErrorMessages
 import com.pranshulgg.recordmaster.helpers.PreferencesHelper
 import com.pranshulgg.recordmaster.helpers.SnackbarManager
 import com.pranshulgg.recordmaster.screens.AboutScreen
@@ -198,8 +199,10 @@ class MainActivity : ComponentActivity() {
                             updateManager.setAvailableUpdate(result.update)
                             showUpdateSheet = true
                         }
-                        UpdateCheckResult.UpToDate ->
+                        UpdateCheckResult.UpToDate -> {
+                            updateManager.cleanupStaleDownload(applicationContext, currentVersion)
                             SnackbarManager.showMessage("Flambo is up to date")
+                        }
                         is UpdateCheckResult.Failed ->
                             SnackbarManager.showMessage(result.message)
                     }
@@ -345,7 +348,7 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(Unit) {
                 SnackbarManager.init(snackbarHostState, scope)
-                updateManager.restore(applicationContext)
+                updateManager.restore(applicationContext, currentVersion)
                 val marker = java.io.File(applicationContext.filesDir, SelfRecoveryManager.RECOVERY_SUCCESS_MARKER)
                 if (marker.exists()) {
                     runCatching { marker.delete() }
@@ -437,10 +440,15 @@ class MainActivity : ComponentActivity() {
                     }
                     hasRunStartupUpdateCheck = true
                     val result = updateManager.checkForUpdate(includePrereleases)
-                    if (result is UpdateCheckResult.Available) {
-                        delay(1_500L)
-                        updateManager.setAvailableUpdate(result.update)
-                        showUpdateSheet = true
+                    when (result) {
+                        is UpdateCheckResult.Available -> {
+                            delay(1_500L)
+                            updateManager.setAvailableUpdate(result.update)
+                            showUpdateSheet = true
+                        }
+                        UpdateCheckResult.UpToDate ->
+                            updateManager.cleanupStaleDownload(applicationContext, currentVersion)
+                        is UpdateCheckResult.Failed -> Unit // Offline on startup: stay silent.
                     }
                 }
 
@@ -736,9 +744,14 @@ class MainActivity : ComponentActivity() {
                                 scope.launch { updateManager.download(applicationContext, update) }
                             },
                             onInstall = {
-                                val outcome = updateManager.install(applicationContext)
-                                if (outcome is InstallOutcome.Failed) {
-                                    SnackbarManager.showMessage(outcome.message)
+                                when (val outcome = updateManager.install(applicationContext)) {
+                                    is InstallOutcome.Failed ->
+                                        SnackbarManager.showMessage(outcome.message)
+                                    InstallOutcome.PermissionRequired ->
+                                        SnackbarManager.showMessage(
+                                            UpdateErrorMessages.PERMISSION_REQUIRED
+                                        )
+                                    else -> Unit
                                 }
                             },
                             onDelete = { updateManager.deleteDownloadedApk(applicationContext) },
@@ -769,12 +782,13 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         // Returning from "Install unknown apps" Settings: finish the pending
-        // install if permission was granted. If it was still denied, leave the
-        // marker alone and wait for the user — never reopen Settings in a loop.
-        if (::app.isInitialized && ApkDownloadManager.pendingInstallVersion(this) != null &&
-            ApkDownloadManager.canInstallUnknownApps(this)
-        ) {
-            runCatching { ApkDownloadManager.resumePendingInstall(this) }
+        // install if permission was granted. ApkDownloadManager never reopens
+        // Settings when permission is still denied and cannot crash on a
+        // missing/corrupt APK or an unavailable installer.
+        runCatching {
+            if (::app.isInitialized && ApkDownloadManager.pendingInstallVersion(this) != null) {
+                ApkDownloadManager.resumePendingInstall(this)
+            }
         }
     }
 

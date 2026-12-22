@@ -334,7 +334,7 @@ private fun UpdatePrimaryAction(
     when (state.status) {
         ApkDownloadStatus.DOWNLOADING -> {
             Button(
-                onClick = onCancel,
+                onClick = {},
                 modifier = buttonModifier,
                 shape = buttonShape,
                 colors = ButtonDefaults.buttonColors(

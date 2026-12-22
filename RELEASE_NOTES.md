@@ -43,6 +43,13 @@
 - **Non-intrusive presentation:** Automatic checks run only on Home when opted in, after startup settles, and never stack over the 2.0 welcome, crash recovery, or a remote announcement. Manual checks report up-to-date or errors via snackbar.
 - **Pending-install resume:** Returning from unknown-app-sources Settings resumes a pending install without reopening Settings in a loop if permission is still denied.
 
+### In-app direct APK updates — Phase 6
+- **Network loss:** Release checks and APK downloads now report friendly offline/timeout messages instead of raw OkHttp errors. Startup checks stay silent when offline; manual checks surface the message via snackbar, and the update sheet shows retryable download errors.
+- **Safe cancellation:** Download cancellation uses a generation counter so a cancelled or superseded download cannot overwrite a newer download's state or leave a stray `.part` file; tapping the progress button no longer cancels accidentally — only **Cancel download** does.
+- **Storage & integrity errors:** Disk-full, unwritable folder, and failed rename/copy errors are distinguished from network errors. Downloads are verified for expected size and a valid APK/ZIP signature before they can be installed.
+- **Already-installed cleanup:** On startup and on up-to-date checks, a cached APK that is no longer newer than the installed version (including stale files with missing version metadata) is deleted instead of offering an already-installed update.
+- **Settings return hardening:** Returning from "Install unknown apps" never reopens Settings if permission is still denied, clears a stuck pending marker when launching Settings or the installer fails, and swallows installer errors safely with a message. JVM tests cover error classification, APK signature checks, and stale-version cleanup decisions.
+
 ### Release size optimization
 - **Two device-specific APKs:** Release builds now split by ABI into `arm64-v8a` and `armeabi-v7a` only; the universal APK and x86/x86_64 libs are no longer produced. Each APK carries just its own native Whisper libraries.
 - **R8 full mode:** Enabled `android.enableR8.fullMode`, release minification, and resource shrinking with `proguard-android-optimize.txt`.

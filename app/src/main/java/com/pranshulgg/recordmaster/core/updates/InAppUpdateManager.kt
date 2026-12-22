@@ -20,10 +20,14 @@ class InAppUpdateManager(
 
     val downloadState: StateFlow<ApkDownloadState> = downloadManager.state
 
-    /** Restores a previously completed APK, if any. */
-    fun restore(context: Context) {
-        downloadManager.restore(context)
+    /** Restores a previously completed APK, if it is still newer than the installed version. */
+    fun restore(context: Context, installedVersion: String) {
+        downloadManager.restore(context, installedVersion)
     }
+
+    /** Removes a downloaded APK that has since been installed. */
+    fun cleanupStaleDownload(context: Context, installedVersion: String): Boolean =
+        downloadManager.cleanupIfAlreadyInstalled(context, installedVersion)
 
     suspend fun checkForUpdate(includePrereleases: Boolean): UpdateCheckResult {
         return service.checkForUpdate(includePrereleases = includePrereleases)

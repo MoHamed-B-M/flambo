@@ -17,6 +17,7 @@
 ### Cold-start loading screen - Phase 1
 - **Material 3 Expressive:** Upgraded `material3` to `1.5.0-alpha06` to get `LoadingIndicator` / `ContainedLoadingIndicator`, `ExperimentalMaterial3ExpressiveApi`, `MaterialShapes`, and the transitive `graphics-shapes` dependency.
 - **Loading indicators:** Added `LoadingIndicators.kt` with `OfficialExpressiveLoadingIndicator` (material 3 contained indicator tinted with `primary` / `primaryContainer`) and `ExpressiveShapeMorphLoadingIndicator` (140.dp rotating shape with smooth corners morphing between 8.dp and 32.dp).
+- **Cold-start loading screen:** Added `ColdStartLoadingScreen` with a solid `MaterialTheme.colorScheme.background` and a single large centered shape-morphing indicator.
 
 ### In-app direct APK updates - Phase 1
 - **Install permission:** Declared `REQUEST_INSTALL_PACKAGES` so the updater can prompt users to allow installs from this app.

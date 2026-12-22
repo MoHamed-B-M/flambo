@@ -19,6 +19,7 @@
 - **Loading indicators:** Added `LoadingIndicators.kt` with `OfficialExpressiveLoadingIndicator` (material 3 contained indicator tinted with `primary` / `primaryContainer`) and `ExpressiveShapeMorphLoadingIndicator` (140.dp rotating shape with smooth corners morphing between 8.dp and 32.dp).
 - **Cold-start loading screen:** Added `ColdStartLoadingScreen` with a solid `MaterialTheme.colorScheme.background` and a single large centered shape-morphing indicator.
 - **Async startup gating:** Added `AppStartupState` with `isAppReady` and a cached appearance snapshot. Font/theme preferences, Room warm-up, stale-part cleanup, default-folder indexing + `StorageWatcher`, and the cached remote config load off the main thread; `MainActivity` shows `ColdStartLoadingScreen` until ready, then crossfades into the main UI. Removed the blocking `runBlocking` font read from theme composition.
+- **Launch theme:** Aligned `android:windowBackground` (day and night), `windowSplashScreenBackground`, and `postSplashScreenTheme` to the same dark Material You color (`@color/launch_background`), using `androidx.core:core-splashscreen` and `installSplashScreen()` so cold start never flashes white or dark gray.
 
 ### In-app direct APK updates - Phase 1
 - **Install permission:** Declared `REQUEST_INSTALL_PACKAGES` so the updater can prompt users to allow installs from this app.

@@ -14,7 +14,11 @@
 - **Remote hardening:** Failed/unavailable remote config reads no longer trigger the apply overlay or fake fetch stamps, and startup remote flow is gated to enabled + Home. Added JVM tests for announcement version/show-once rules and remote-toggle startup gating; recovery/backup paths keep explicit logs.
 - **Remote config source toggle:** Remote config can be fetched from GitHub `main` (stable, default) or `2.0` (beta) via a Settings toggle; manual check and startup apply use the selected source. Failed/offline fetches still show no overlay and do not stamp fake state. A popup example config is included at `app/src/main/assets/remote_config.popup.example.json`.
 
-### In-app direct APK updates — Phase 1
+### Cold-start loading screen - Phase 1
+- **Material 3 Expressive:** Upgraded `material3` to `1.5.0-alpha06` to get `LoadingIndicator` / `ContainedLoadingIndicator`, `ExperimentalMaterial3ExpressiveApi`, `MaterialShapes`, and the transitive `graphics-shapes` dependency.
+- **Loading indicators:** Added `LoadingIndicators.kt` with `OfficialExpressiveLoadingIndicator` (material 3 contained indicator tinted with `primary` / `primaryContainer`) and `ExpressiveShapeMorphLoadingIndicator` (140.dp rotating shape with smooth corners morphing between 8.dp and 32.dp).
+
+### In-app direct APK updates - Phase 1
 - **Install permission:** Declared `REQUEST_INSTALL_PACKAGES` so the updater can prompt users to allow installs from this app.
 - **FileProvider:** The app now uses the `${applicationId}.fileprovider` authority for shared files, with an explicit `apk_updates` path for APKs downloaded into `external-files/Download`. Existing recording shares were migrated to the new authority.
 - **Dependencies:** Added OkHttp, kotlinx.serialization JSON, and Coil Compose as the foundation for release lookup, parsing, and release-note imagery.

@@ -45,17 +45,18 @@ fun RecordMasterTheme(
     reduceAnimations: Boolean = false,
     motionSpeed: Float = 1f,
     typography: MaterialTypography? = null,
+    initialFont: AppFont = AppFont.DEFAULT,
+    initialCustomFontName: String? = null,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     val appContext = context.applicationContext ?: context
     val fontPreferences = remember(appContext) { FontPreferences(appContext) }
     val customFontStore = remember(appContext) { CustomFontStore(appContext) }
-    val initialFont = remember(appContext) { fontPreferences.selectedFontImmediate }
-    val selectedFont by fontPreferences.selectedFontFlow.collectAsState(
-        initial = initialFont
+    val selectedFont by fontPreferences.selectedFontFlow.collectAsState(initial = initialFont)
+    val customFontName by fontPreferences.customFontNameFlow.collectAsState(
+        initial = initialCustomFontName
     )
-    val customFontName by fontPreferences.customFontNameFlow.collectAsState(initial = null)
     val customFontGeneration by fontPreferences.customFontGenerationFlow.collectAsState(initial = 0L)
     val appTypography = remember(selectedFont, customFontName, customFontGeneration) {
         val customFontFile = if (selectedFont == AppFont.CUSTOM) {

@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.github.skydoves.colorpicker.compose.ColorPickerController
+import com.pranshulgg.recordmaster.BuildConfig
 import com.pranshulgg.recordmaster.R
 import com.pranshulgg.recordmaster.RecordMasterApp
 import com.pranshulgg.recordmaster.core.data.CustomFontStore
@@ -678,6 +679,64 @@ fun AppNameSettingsPage(
             app = app,
             scope = scope,
             showMessage = showMessage
+        )
+    }
+}
+
+@Composable
+fun UpdatesSettingsPage(
+    navController: NavController,
+    snackbarHostState: SnackbarHostState,
+    onManualCheck: () -> Unit,
+) {
+    val app = LocalContext.current.applicationContext as RecordMasterApp
+    val scope = rememberCoroutineScope()
+    val autoUpdateCheck by app.prefs.autoUpdateCheckFlow.collectAsState(initial = false)
+    val includePrereleases by app.prefs.includePrereleasesFlow.collectAsState(initial = false)
+
+    SettingsDetailPage("Updates", navController, snackbarHostState) {
+        SettingSection(
+            title = "Automatic checks",
+            tiles = listOf(
+                SettingTile.SwitchTile(
+                    leading = { SettingsTileIcon(R.drawable.refresh_24px) },
+                    title = "Check for updates automatically",
+                    description = if (autoUpdateCheck) {
+                        "Look for newer releases on startup"
+                    } else {
+                        "Only check when you ask"
+                    },
+                    checked = autoUpdateCheck,
+                    onCheckedChange = { enabled ->
+                        scope.launch { app.prefs.setAutoUpdateCheck(enabled) }
+                    },
+                ),
+                SettingTile.SwitchTile(
+                    leading = { SettingsTileIcon(R.drawable.auto_fix_24px) },
+                    title = "Include pre-releases",
+                    description = if (includePrereleases) {
+                        "Beta builds are included"
+                    } else {
+                        "Stable releases only"
+                    },
+                    checked = includePrereleases,
+                    onCheckedChange = { enabled ->
+                        scope.launch { app.prefs.setIncludePrereleases(enabled) }
+                    },
+                ),
+            ),
+        )
+        Spacer(Modifier.height(12.dp))
+        SettingSection(
+            title = "Manual check",
+            tiles = listOf(
+                SettingTile.ActionTile(
+                    leading = { SettingsTileIcon(R.drawable.refresh_24px) },
+                    title = "Check for updates now",
+                    description = "Current version ${BuildConfig.VERSION_NAME}",
+                    onClick = onManualCheck,
+                ),
+            ),
         )
     }
 }

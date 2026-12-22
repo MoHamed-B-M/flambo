@@ -54,7 +54,8 @@ fun SettingsPage(
     context: Context,
     currentTheme: AppThemeMode,
     snackbarHostState: SnackbarHostState,
-    onRerunAnnouncement: () -> Unit
+    onRerunAnnouncement: () -> Unit,
+    onManualUpdateCheck: () -> Unit = {}
 ) {
     val app = context.applicationContext as RecordMasterApp
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -75,6 +76,8 @@ fun SettingsPage(
     val animationSpeed by app.prefs.animationSpeedFlow.collectAsState(initial = AnimationSpeed.Default)
     val appName by app.prefs.appNameFlow.collectAsState(initial = AppName.FLAMBO)
     val remoteControlEnabled by app.prefs.remoteControlEnabledFlow.collectAsState(initial = false)
+    val autoUpdateCheck by app.prefs.autoUpdateCheckFlow.collectAsState(initial = false)
+    val includePrereleases by app.prefs.includePrereleasesFlow.collectAsState(initial = false)
     val systemReducedMotion = rememberSystemReducedMotion()
 
     // SharedPreferences has no flow. Reading it without `remember` means the
@@ -186,6 +189,24 @@ fun SettingsPage(
                             title = "Auto-backup",
                             description = "Crash recovery \u00B7 ${autoSaveInterval.label}",
                             onClick = { navController.navigate("SettingsReliability") }
+                        )
+                    )
+                )
+            }
+            item {
+                SettingSection(
+                    title = "Updates",
+                    tiles = listOf(
+                        SettingTile.NavigationTile(
+                            leading = { SettingsTileIcon(R.drawable.refresh_24px) },
+                            title = "App updates",
+                            description = when {
+                                autoUpdateCheck && includePrereleases -> "Auto-check on · Including betas"
+                                autoUpdateCheck -> "Auto-check on · Stable only"
+                                includePrereleases -> "Manual checks · Including betas"
+                                else -> "Manual checks · Stable only"
+                            },
+                            onClick = { navController.navigate("SettingsUpdates") }
                         )
                     )
                 )

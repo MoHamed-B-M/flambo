@@ -37,6 +37,12 @@
 - **Download file card:** Shows a "To Be Installed -" card with the APK filename and size once a download is ready, plus a circular trash action to delete it.
 - **Primary action:** A single primary button morphs between download, live progress (with cancel), install, and retry, and the sheet links out with "View release on GitHub" via `ACTION_VIEW`.
 
+### In-app direct APK updates — Phase 5
+- **Coordinator:** Added `InAppUpdateManager` binding release checks to `ApkDownloadManager` state and exposing download, install, cancel, and delete actions to `MainActivity`.
+- **Settings → Updates:** Added an Updates settings screen with toggles for automatic startup checks and including pre-releases, plus a "Check for updates now" manual action.
+- **Non-intrusive presentation:** Automatic checks run only on Home when opted in, after startup settles, and never stack over the 2.0 welcome, crash recovery, or a remote announcement. Manual checks report up-to-date or errors via snackbar.
+- **Pending-install resume:** Returning from unknown-app-sources Settings resumes a pending install without reopening Settings in a loop if permission is still denied.
+
 ### Release size optimization
 - **Two device-specific APKs:** Release builds now split by ABI into `arm64-v8a` and `armeabi-v7a` only; the universal APK and x86/x86_64 libs are no longer produced. Each APK carries just its own native Whisper libraries.
 - **R8 full mode:** Enabled `android.enableR8.fullMode`, release minification, and resource shrinking with `proguard-android-optimize.txt`.

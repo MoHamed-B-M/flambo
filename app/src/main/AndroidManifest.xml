@@ -33,7 +33,7 @@
             android:exported="true"
             android:label="@string/app_name"
             android:launchMode="singleTop"
-            android:theme="@style/Theme.RecordMaster">
+            android:theme="@style/Theme.RecordMaster.Splash">
             <!-- Fired by launcher shortcuts and by automation apps
                  (e.g. Key Mapper hardware-key bindings). -->
             <intent-filter>

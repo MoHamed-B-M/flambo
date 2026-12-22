@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark Material You background shared by the window, the Android 12+
+         splash screen, and the post-splash theme so cold start never flashes
+         white or dark gray. -->
+    <color name="launch_background">#141218</color>
+</resources>

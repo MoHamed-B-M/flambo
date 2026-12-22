@@ -43,6 +43,9 @@
 - **Non-intrusive presentation:** Automatic checks run only on Home when opted in, after startup settles, and never stack over the 2.0 welcome, crash recovery, or a remote announcement. Manual checks report up-to-date or errors via snackbar.
 - **Pending-install resume:** Returning from unknown-app-sources Settings resumes a pending install without reopening Settings in a loop if permission is still denied.
 
+### Crash fix: update sheet icon
+- **Startup crash fix:** The update sheet now uses the rasterized `main_app_icon` instead of `R.mipmap.ic_launcher`, which resolves to an `AdaptiveIconDrawable` on Android 8+ and caused `painterResource` to throw on launch when an update sheet was shown.
+
 ### In-app direct APK updates — Phase 6
 - **Network loss:** Release checks and APK downloads now report friendly offline/timeout messages instead of raw OkHttp errors. Startup checks stay silent when offline; manual checks surface the message via snackbar, and the update sheet shows retryable download errors.
 - **Safe cancellation:** Download cancellation uses a generation counter so a cancelled or superseded download cannot overwrite a newer download's state or leave a stray `.part` file; tapping the progress button no longer cancels accidentally — only **Cancel download** does.

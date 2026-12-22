@@ -277,8 +277,11 @@ private fun UpdateSheetHeader(
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest),
             contentAlignment = Alignment.Center,
         ) {
+            // Use the rasterized launcher icon, not R.mipmap.ic_launcher:
+            // on API 26+ that resource resolves to an AdaptiveIconDrawable,
+            // which Compose's painterResource cannot decode.
             Image(
-                painter = painterResource(R.mipmap.ic_launcher),
+                painter = painterResource(R.drawable.main_app_icon),
                 contentDescription = "Flambo app icon",
                 modifier = Modifier.size(56.dp),
             )

@@ -45,6 +45,10 @@ import com.pranshulgg.recordmaster.core.domain.AnimationSpeed
 import com.pranshulgg.recordmaster.core.record.RecordingShortcut
 import com.pranshulgg.recordmaster.core.recovery.RecoveryOutcome
 import com.pranshulgg.recordmaster.core.recovery.SelfRecoveryManager
+import com.pranshulgg.recordmaster.core.updates.ApkDownloadManager
+import com.pranshulgg.recordmaster.core.updates.InAppUpdateManager
+import com.pranshulgg.recordmaster.core.updates.InstallOutcome
+import com.pranshulgg.recordmaster.core.updates.UpdateCheckResult
 import com.pranshulgg.recordmaster.helpers.PreferencesHelper
 import com.pranshulgg.recordmaster.helpers.SnackbarManager
 import com.pranshulgg.recordmaster.screens.AboutScreen
@@ -67,17 +71,20 @@ import com.pranshulgg.recordmaster.screens.SpeechModelsScreen
 import com.pranshulgg.recordmaster.screens.SpeechSettingsPage
 import com.pranshulgg.recordmaster.screens.StorageSettingsPage
 import com.pranshulgg.recordmaster.screens.TermsPage
+import com.pranshulgg.recordmaster.screens.UpdatesSettingsPage
 import com.pranshulgg.recordmaster.ui.components.AnnouncementSheet
 import com.pranshulgg.recordmaster.ui.components.CrashRecoveryDialog
 import com.pranshulgg.recordmaster.ui.components.RemoteAnnouncementDialog
 import com.pranshulgg.recordmaster.ui.components.RemoteApplyProgressIndicator
 import com.pranshulgg.recordmaster.ui.components.RemoteApplyStatus
+import com.pranshulgg.recordmaster.ui.components.UpdateAvailableSheet
 import com.pranshulgg.recordmaster.ui.theme.AppThemeMode
 import com.pranshulgg.recordmaster.ui.theme.AppearancePreferences
 import com.pranshulgg.recordmaster.ui.theme.RecordMasterTheme
 import com.pranshulgg.recordmaster.ui.theme.parseSeedColor
 import com.pranshulgg.recordmaster.utils.NavTransitions
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -175,6 +182,29 @@ class MainActivity : ComponentActivity() {
             var remoteApplyStatus by remember { mutableStateOf<RemoteApplyStatus?>(null) }
             var remoteApplyProgress by remember { mutableStateOf(0f) }
             var pendingRemoteAnnouncement by remember { mutableStateOf<RemoteAnnouncement?>(null) }
+
+            val updateManager = remember { InAppUpdateManager() }
+            val autoUpdateCheck by app.prefs.autoUpdateCheckFlow.collectAsState(initial = false)
+            val includePrereleases by app.prefs.includePrereleasesFlow.collectAsState(initial = false)
+            val availableUpdate by updateManager.availableUpdate.collectAsState()
+            val updateDownloadState by updateManager.downloadState.collectAsState()
+            var showUpdateSheet by remember { mutableStateOf(false) }
+            var hasRunStartupUpdateCheck by remember { mutableStateOf(false) }
+
+            fun manualUpdateCheck() {
+                scope.launch {
+                    when (val result = updateManager.checkForUpdate(includePrereleases)) {
+                        is UpdateCheckResult.Available -> {
+                            updateManager.setAvailableUpdate(result.update)
+                            showUpdateSheet = true
+                        }
+                        UpdateCheckResult.UpToDate ->
+                            SnackbarManager.showMessage("Flambo is up to date")
+                        is UpdateCheckResult.Failed ->
+                            SnackbarManager.showMessage(result.message)
+                    }
+                }
+            }
 
             fun dismissRemoteAnnouncement() {
                 val announcement = pendingRemoteAnnouncement ?: return
@@ -315,6 +345,7 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(Unit) {
                 SnackbarManager.init(snackbarHostState, scope)
+                updateManager.restore(applicationContext)
                 val marker = java.io.File(applicationContext.filesDir, SelfRecoveryManager.RECOVERY_SUCCESS_MARKER)
                 if (marker.exists()) {
                     runCatching { marker.delete() }
@@ -396,6 +427,23 @@ class MainActivity : ComponentActivity() {
 
                 val resolvedStartDestination = startDestination ?: return@RecordMasterTheme
 
+                // Non-intrusive automatic check: only on Home, once per process,
+                // and only when the user opted in. A short delay lets startup
+                // settle before the sheet appears.
+                LaunchedEffect(resolvedStartDestination, autoUpdateCheck, includePrereleases) {
+                    if (hasRunStartupUpdateCheck) return@LaunchedEffect
+                    if (resolvedStartDestination != ROUTE_HOME || !autoUpdateCheck) {
+                        return@LaunchedEffect
+                    }
+                    hasRunStartupUpdateCheck = true
+                    val result = updateManager.checkForUpdate(includePrereleases)
+                    if (result is UpdateCheckResult.Available) {
+                        delay(1_500L)
+                        updateManager.setAvailableUpdate(result.update)
+                        showUpdateSheet = true
+                    }
+                }
+
                 // A shortcut (launcher long-press, Key Mapper, Tasker) must land
                 // on the recorder page, otherwise the take is only visible in
                 // the notification. Wait for the graph/start destination, then
@@ -451,7 +499,15 @@ class MainActivity : ComponentActivity() {
                         currentTheme = themeMode,
                         snackbarHostState = snackbarHostState,
                         onRerunAnnouncement = { rerunAnnouncement() },
+                        onManualUpdateCheck = { manualUpdateCheck() },
                     ) }
+                    composable("SettingsUpdates") {
+                        UpdatesSettingsPage(
+                            navController = navController,
+                            snackbarHostState = snackbarHostState,
+                            onManualCheck = { manualUpdateCheck() },
+                        )
+                    }
                     composable("SettingsAppName") {
                         AppNameSettingsPage(
                             navController = navController,
@@ -664,6 +720,33 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // Update sheet never stacks on top of the welcome, crash
+                // recovery, or a remote announcement.
+                if (showUpdateSheet &&
+                    !showAnnouncementDialog &&
+                    recoverySession == null &&
+                    pendingRemoteAnnouncement == null
+                ) {
+                    availableUpdate?.let { update ->
+                        UpdateAvailableSheet(
+                            update = update,
+                            downloadState = updateDownloadState,
+                            onDismiss = { showUpdateSheet = false },
+                            onDownload = {
+                                scope.launch { updateManager.download(applicationContext, update) }
+                            },
+                            onInstall = {
+                                val outcome = updateManager.install(applicationContext)
+                                if (outcome is InstallOutcome.Failed) {
+                                    SnackbarManager.showMessage(outcome.message)
+                                }
+                            },
+                            onDelete = { updateManager.deleteDownloadedApk(applicationContext) },
+                            onCancel = { updateManager.cancelDownload() },
+                        )
+                    }
+                }
+
                 if (showRemoteApplyOverlay) {
                     Box(
                         modifier = Modifier
@@ -681,6 +764,18 @@ class MainActivity : ComponentActivity() {
             }
         }
         handleShortcutIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Returning from "Install unknown apps" Settings: finish the pending
+        // install if permission was granted. If it was still denied, leave the
+        // marker alone and wait for the user — never reopen Settings in a loop.
+        if (::app.isInitialized && ApkDownloadManager.pendingInstallVersion(this) != null &&
+            ApkDownloadManager.canInstallUnknownApps(this)
+        ) {
+            runCatching { ApkDownloadManager.resumePendingInstall(this) }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

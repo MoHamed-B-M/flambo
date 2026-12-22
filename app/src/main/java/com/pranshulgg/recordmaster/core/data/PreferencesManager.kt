@@ -69,6 +69,7 @@ class PreferencesManager(private val context: Context) {
         val HAS_SEEN_2_0_ANNOUNCEMENT = booleanPreferencesKey("has_seen_2_0_announcement")
         val HAS_SEEN_ONBOARDING = booleanPreferencesKey("has_seen_onboarding")
         val AUTO_UPDATE_CHECK = booleanPreferencesKey("auto_update_check")
+        val INCLUDE_PRERELEASES = booleanPreferencesKey("include_prereleases")
         val REMOTE_CONTROL_ENABLED = booleanPreferencesKey("remote_control_enabled")
         val LAST_REMOTE_FETCH_AT = longPreferencesKey("last_remote_fetch_at")
         val LAST_REMOTE_CONFIG_VERSION = stringPreferencesKey("last_remote_config_version")
@@ -131,6 +132,16 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun setAutoUpdateCheck(enabled: Boolean) {
         context.recordMasterDataStore.edit { it[Keys.AUTO_UPDATE_CHECK] = enabled }
+    }
+
+    val includePrereleasesFlow: Flow<Boolean> =
+        context.recordMasterDataStore.data.map { it[Keys.INCLUDE_PRERELEASES] ?: false }
+
+    suspend fun includePrereleases(): Boolean =
+        context.recordMasterDataStore.data.map { it[Keys.INCLUDE_PRERELEASES] ?: false }.first()
+
+    suspend fun setIncludePrereleases(enabled: Boolean) {
+        context.recordMasterDataStore.edit { it[Keys.INCLUDE_PRERELEASES] = enabled }
     }
 
     // ---- Remote control ----

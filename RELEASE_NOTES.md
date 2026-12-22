@@ -18,6 +18,7 @@
 - **Material 3 Expressive:** Upgraded `material3` to `1.5.0-alpha06` to get `LoadingIndicator` / `ContainedLoadingIndicator`, `ExperimentalMaterial3ExpressiveApi`, `MaterialShapes`, and the transitive `graphics-shapes` dependency.
 - **Loading indicators:** Added `LoadingIndicators.kt` with `OfficialExpressiveLoadingIndicator` (material 3 contained indicator tinted with `primary` / `primaryContainer`) and `ExpressiveShapeMorphLoadingIndicator` (140.dp rotating shape with smooth corners morphing between 8.dp and 32.dp).
 - **Cold-start loading screen:** Added `ColdStartLoadingScreen` with a solid `MaterialTheme.colorScheme.background` and a single large centered shape-morphing indicator.
+- **Async startup gating:** Added `AppStartupState` with `isAppReady` and a cached appearance snapshot. Font/theme preferences, Room warm-up, stale-part cleanup, default-folder indexing + `StorageWatcher`, and the cached remote config load off the main thread; `MainActivity` shows `ColdStartLoadingScreen` until ready, then crossfades into the main UI. Removed the blocking `runBlocking` font read from theme composition.
 
 ### In-app direct APK updates - Phase 1
 - **Install permission:** Declared `REQUEST_INSTALL_PACKAGES` so the updater can prompt users to allow installs from this app.

@@ -84,6 +84,7 @@ class RecordMasterApp : Application() {
     val review by lazy { ReviewController(this) }
 
     internal val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val startupState = AppStartupState(this)
 
     /**
      * Whether Key Mapper / Tasker / launcher-shortcut triggers are allowed.
@@ -108,6 +109,23 @@ class RecordMasterApp : Application() {
 
     fun garbageDir(): File =
         File(recordingsDir(), RecordingRepository.GARBAGE_DIR_NAME).apply { mkdirs() }
+
+    /**
+     * Async cold-start storage warm-up: resolves the selected volume/folder,
+     * indexes existing files into Room, and arms the [StorageWatcher]. Awaited
+     * by [AppStartupState] before the main UI is shown.
+     */
+    suspend fun warmUpStorage() {
+        storageVolumeId = runCatching { prefs.recordingsVolume() }
+            .getOrDefault(StorageVolumes.ID_DEFAULT)
+        recordingsFolderUri = runCatching { prefs.recordingsFolderUri() }
+            .getOrDefault("")
+        recordingPrefix = runCatching { prefs.recordingPrefix() }
+            .getOrDefault(PreferencesManager.DEFAULT_PREFIX)
+
+        runCatching { repository.syncExternalFiles() }
+        runCatching { armStorageWatcher() }
+    }
 
     /** Re-scan storage (returning from a file manager, volume change, …). */
     fun syncStorage() {
@@ -149,25 +167,13 @@ class RecordMasterApp : Application() {
         // The microphone must never pick up speaker output.
         recorder.onRecordingStarted = { runCatching { playback.stop() } }
 
-        // Remove `.part` files left behind if a previous import was killed.
-        runCatching { transcription.modelManager.cleanupStaleParts() }
-
         // Offer to restore a take that was still staged when the process died.
         crashRecovery.scanOnLaunch()
 
-        appScope.launch {
-            storageVolumeId = runCatching { prefs.recordingsVolume() }
-                .getOrDefault(StorageVolumes.ID_DEFAULT)
-            recordingsFolderUri = runCatching { prefs.recordingsFolderUri() }
-                .getOrDefault("")
-            recordingPrefix = runCatching { prefs.recordingPrefix() }
-                .getOrDefault(PreferencesManager.DEFAULT_PREFIX)
-
-            // Index the existing library (and adopt files added outside the app)
-            // before the UI tries to observe it.
-            runCatching { repository.syncExternalFiles() }
-            runCatching { armStorageWatcher() }
-        }
+        // Warm up fonts/theme, Room, storage indexing + watcher, and the cached
+        // remote config entirely off the main thread; MainActivity shows the
+        // loading screen until this completes.
+        startupState.start()
 
         // D3: purging garbage is opt-in and disabled by default.
         appScope.launch {

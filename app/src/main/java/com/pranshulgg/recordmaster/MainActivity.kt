@@ -9,6 +9,7 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,6 +43,7 @@ import com.pranshulgg.recordmaster.core.data.RemoteConfigJson
 import com.pranshulgg.recordmaster.core.data.RemoteConfigLogging
 import com.pranshulgg.recordmaster.core.data.RemoteConfigSource
 import com.pranshulgg.recordmaster.core.domain.AnimationSpeed
+import com.pranshulgg.recordmaster.core.domain.AppFont
 import com.pranshulgg.recordmaster.core.record.RecordingShortcut
 import com.pranshulgg.recordmaster.core.recovery.RecoveryOutcome
 import com.pranshulgg.recordmaster.core.recovery.SelfRecoveryManager
@@ -74,13 +76,13 @@ import com.pranshulgg.recordmaster.screens.StorageSettingsPage
 import com.pranshulgg.recordmaster.screens.TermsPage
 import com.pranshulgg.recordmaster.screens.UpdatesSettingsPage
 import com.pranshulgg.recordmaster.ui.components.AnnouncementSheet
+import com.pranshulgg.recordmaster.ui.components.ColdStartLoadingScreen
 import com.pranshulgg.recordmaster.ui.components.CrashRecoveryDialog
 import com.pranshulgg.recordmaster.ui.components.RemoteAnnouncementDialog
 import com.pranshulgg.recordmaster.ui.components.RemoteApplyProgressIndicator
 import com.pranshulgg.recordmaster.ui.components.RemoteApplyStatus
 import com.pranshulgg.recordmaster.ui.components.UpdateAvailableSheet
 import com.pranshulgg.recordmaster.ui.theme.AppThemeMode
-import com.pranshulgg.recordmaster.ui.theme.AppearancePreferences
 import com.pranshulgg.recordmaster.ui.theme.RecordMasterTheme
 import com.pranshulgg.recordmaster.ui.theme.parseSeedColor
 import com.pranshulgg.recordmaster.utils.NavTransitions
@@ -374,42 +376,38 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            var themeMode by remember {
-                mutableStateOf(AppThemeMode.current())
+            val cachedAppearance by app.startupState.cachedAppearance.collectAsState()
+            val isAppReady by app.startupState.isAppReady.collectAsState()
+
+            var themeMode by remember(cachedAppearance) {
+                mutableStateOf(cachedAppearance?.themeMode ?: AppThemeMode.SYSTEM)
             }
             val systemInDarkTheme = isSystemInDarkTheme()
             val darkTheme = themeMode.isDark(systemInDarkTheme)
-            var colorSeed by remember {
-                mutableStateOf(
-                    PreferencesHelper.getString("seedColor") ?: "0xff0000FF"
-                )
+            var colorSeed by remember(cachedAppearance) {
+                mutableStateOf(cachedAppearance?.colorSeed ?: AppStartupState.DEFAULT_SEED_COLOR)
             }
-            var useDynamicColor by remember {
-                mutableStateOf(
-                    PreferencesHelper.getBool("useDynamicColors") ?: false
-                )
+            var useDynamicColor by remember(cachedAppearance) {
+                mutableStateOf(cachedAppearance?.useDynamicColor ?: false)
             }
-            var useExpressiveColor by remember {
-                mutableStateOf(
-                    PreferencesHelper.getBool("useExpressiveColor") ?: true
-                )
+            var useExpressiveColor by remember(cachedAppearance) {
+                mutableStateOf(cachedAppearance?.useExpressiveColor ?: true)
             }
-            var useBlackAndWhite by remember {
-                mutableStateOf(AppearancePreferences.blackAndWhite)
+            var useBlackAndWhite by remember(cachedAppearance) {
+                mutableStateOf(cachedAppearance?.useBlackAndWhite ?: false)
             }
-            var useAmoledMode by remember {
-                mutableStateOf(AppearancePreferences.amoledMode)
+            var useAmoledMode by remember(cachedAppearance) {
+                mutableStateOf(cachedAppearance?.useAmoledMode ?: false)
             }
             val reduceAnimations by app.prefs.reduceAnimationsFlow.collectAsState(initial = false)
             val animationSpeed by app.prefs.animationSpeedFlow.collectAsState(
                 initial = AnimationSpeed.Default
             )
-            val initialFont = remember { app.fontPrefs.selectedFontImmediate }
             val selectedFont by app.fontPrefs.selectedFontFlow.collectAsState(
-                initial = initialFont
+                initial = cachedAppearance?.selectedFont ?: AppFont.DEFAULT
             )
             val customFontName by app.fontPrefs.customFontNameFlow.collectAsState(
-                initial = null
+                initial = cachedAppearance?.customFontName
             )
 
             val context = LocalContext.current;
@@ -423,355 +421,367 @@ class MainActivity : ComponentActivity() {
                 useExpressive = useExpressiveColor,
                 reduceAnimations = reduceAnimations,
                 motionSpeed = animationSpeed.multiplier,
+                initialFont = cachedAppearance?.selectedFont ?: AppFont.DEFAULT,
+                initialCustomFontName = cachedAppearance?.customFontName,
             ) {
                 // Read the scheme inside the theme so NavHost transitions follow
                 // the reduced-motion scheme when "Remove animations" is on.
                 val motionScheme = MaterialTheme.motionScheme
 
-                val resolvedStartDestination = startDestination ?: return@RecordMasterTheme
+                Crossfade(
+                    targetState = isAppReady,
+                    label = "ColdStart",
+                    modifier = Modifier.fillMaxSize(),
+                ) { ready ->
+                    if (!ready) {
+                        ColdStartLoadingScreen()
+                    } else {
+                    val resolvedStartDestination = startDestination ?: return@Crossfade
 
-                // Non-intrusive automatic check: only on Home, once per process,
-                // and only when the user opted in. A short delay lets startup
-                // settle before the sheet appears.
-                LaunchedEffect(resolvedStartDestination, autoUpdateCheck, includePrereleases) {
-                    if (hasRunStartupUpdateCheck) return@LaunchedEffect
-                    if (resolvedStartDestination != ROUTE_HOME || !autoUpdateCheck) {
-                        return@LaunchedEffect
-                    }
-                    hasRunStartupUpdateCheck = true
-                    val result = updateManager.checkForUpdate(includePrereleases)
-                    when (result) {
-                        is UpdateCheckResult.Available -> {
-                            delay(1_500L)
-                            updateManager.setAvailableUpdate(result.update)
-                            showUpdateSheet = true
+                    // Non-intrusive automatic check: only on Home, once per process,
+                    // and only when the user opted in. A short delay lets startup
+                    // settle before the sheet appears.
+                    LaunchedEffect(resolvedStartDestination, autoUpdateCheck, includePrereleases) {
+                        if (hasRunStartupUpdateCheck) return@LaunchedEffect
+                        if (resolvedStartDestination != ROUTE_HOME || !autoUpdateCheck) {
+                            return@LaunchedEffect
                         }
-                        UpdateCheckResult.UpToDate ->
-                            updateManager.cleanupStaleDownload(applicationContext, currentVersion)
-                        is UpdateCheckResult.Failed -> Unit // Offline on startup: stay silent.
-                    }
-                }
-
-                // A shortcut (launcher long-press, Key Mapper, Tasker) must land
-                // on the recorder page, otherwise the take is only visible in
-                // the notification. Wait for the graph/start destination, then
-                // navigate once and clear the pending request.
-                LaunchedEffect(pendingRoute, resolvedStartDestination) {
-                    val route = pendingRoute ?: return@LaunchedEffect
-                    runCatching {
-                        navController.navigate(route) {
-                            launchSingleTop = true
-                            popUpTo(ROUTE_HOME) { inclusive = false }
+                        hasRunStartupUpdateCheck = true
+                        val result = updateManager.checkForUpdate(includePrereleases)
+                        when (result) {
+                            is UpdateCheckResult.Available -> {
+                                delay(1_500L)
+                                updateManager.setAvailableUpdate(result.update)
+                                showUpdateSheet = true
+                            }
+                            UpdateCheckResult.UpToDate ->
+                                updateManager.cleanupStaleDownload(applicationContext, currentVersion)
+                            is UpdateCheckResult.Failed -> Unit // Offline on startup: stay silent.
                         }
-                    }.onSuccess {
-                        pendingRoute = null
                     }
-                }
-                NavHost(
-                    modifier = Modifier.background(MaterialTheme.colorScheme.surface),
-                    navController = navController, startDestination = resolvedStartDestination,
-                    enterTransition = {
-                        NavTransitions.enter(motionScheme)
-                    },
-                    exitTransition = {
-                        NavTransitions.exit(motionScheme)
 
-                    },
-                    popEnterTransition = {
-                        NavTransitions.popEnter(motionScheme)
-
-                    },
-                    popExitTransition = {
-                        NavTransitions.popExit(motionScheme)
+                    // A shortcut (launcher long-press, Key Mapper, Tasker) must land
+                    // on the recorder page, otherwise the take is only visible in
+                    // the notification. Wait for the graph/start destination, then
+                    // navigate once and clear the pending request.
+                    LaunchedEffect(pendingRoute, resolvedStartDestination) {
+                        val route = pendingRoute ?: return@LaunchedEffect
+                        runCatching {
+                            navController.navigate(route) {
+                                launchSingleTop = true
+                                popUpTo(ROUTE_HOME) { inclusive = false }
+                            }
+                        }.onSuccess {
+                            pendingRoute = null
+                        }
                     }
-                ) {
-                    composable(ROUTE_ONBOARDING) {
-                        OnboardingScreen(
-                            onFinished = {
-                                scope.launch {
-                                    app.prefs.setHasSeenOnboarding(true)
-                                    app.prefs.setLastRunVersion(currentVersion)
-                                    navController.navigate(ROUTE_HOME) {
-                                        popUpTo(ROUTE_ONBOARDING) { inclusive = true }
-                                        launchSingleTop = true
+                    NavHost(
+                        modifier = Modifier.background(MaterialTheme.colorScheme.surface),
+                        navController = navController, startDestination = resolvedStartDestination,
+                        enterTransition = {
+                            NavTransitions.enter(motionScheme)
+                        },
+                        exitTransition = {
+                            NavTransitions.exit(motionScheme)
+
+                        },
+                        popEnterTransition = {
+                            NavTransitions.popEnter(motionScheme)
+
+                        },
+                        popExitTransition = {
+                            NavTransitions.popExit(motionScheme)
+                        }
+                    ) {
+                        composable(ROUTE_ONBOARDING) {
+                            OnboardingScreen(
+                                onFinished = {
+                                    scope.launch {
+                                        app.prefs.setHasSeenOnboarding(true)
+                                        app.prefs.setLastRunVersion(currentVersion)
+                                        navController.navigate(ROUTE_HOME) {
+                                            popUpTo(ROUTE_ONBOARDING) { inclusive = true }
+                                            launchSingleTop = true
+                                        }
                                     }
                                 }
-                            }
-                        )
-                    }
-                    composable(ROUTE_HOME) { HomeScreen(navController, snackbarHostState = snackbarHostState, playback = playbackController) }
-                    composable("record") { RecordingScreen(onDone = { navController.popBackStack() }) }
-                    composable("OpenSettings") { SettingsPage(
-                        navController = navController,
-                        context = context,
-                        currentTheme = themeMode,
-                        snackbarHostState = snackbarHostState,
-                        onRerunAnnouncement = { rerunAnnouncement() },
-                        onManualUpdateCheck = { manualUpdateCheck() },
-                    ) }
-                    composable("SettingsUpdates") {
-                        UpdatesSettingsPage(
+                            )
+                        }
+                        composable(ROUTE_HOME) { HomeScreen(navController, snackbarHostState = snackbarHostState, playback = playbackController) }
+                        composable("record") { RecordingScreen(onDone = { navController.popBackStack() }) }
+                        composable("OpenSettings") { SettingsPage(
                             navController = navController,
+                            context = context,
+                            currentTheme = themeMode,
                             snackbarHostState = snackbarHostState,
-                            onManualCheck = { manualUpdateCheck() },
-                        )
-                    }
-                    composable("SettingsAppName") {
-                        AppNameSettingsPage(
-                            navController = navController,
-                            snackbarHostState = snackbarHostState
-                        )
-                    }
-                    composable("SettingsAppLooks") { AppLooksSettingsPage(
-                        navController = navController,
-                        currentTheme = themeMode,
-                        snackbarHostState = snackbarHostState,
-                        onThemeChanged = { mode ->
-                            themeMode = mode
-                        },
-                        onSeedChanged = { color ->
-                            colorSeed = color
-                        },
-                        onDynamicColorChanged = { useDynamicColors ->
-                            useDynamicColor = useDynamicColors
-                        },
-                        onExpressiveColorChanged = { useExpressiveColors ->
-                            useExpressiveColor = useExpressiveColors
-                        },
-                        onBlackAndWhiteChanged = { enabled ->
-                            useBlackAndWhite = enabled
-                        },
-                        onAmoledModeChanged = { enabled ->
-                            useAmoledMode = enabled
-                        },
-                        currentFont = selectedFont,
-                        customFontName = customFontName,
-                        onFontSelected = { font ->
-                            scope.launch { app.fontPrefs.setSelectedFont(font) }
-                        },
-                        onCustomFontSelected = { name ->
-                            scope.launch { app.fontPrefs.setCustomFont(name) }
-                        },
-                    ) }
-                    composable("SettingsAccessibility") {
-                        AccessibilitySettingsPage(
-                            navController = navController,
-                            snackbarHostState = snackbarHostState
-                        )
-                    }
-                    composable("SettingsRecording") {
-                        RecordingSettingsPage(
-                            navController = navController,
-                            snackbarHostState = snackbarHostState
-                        )
-                    }
-                    composable("SettingsReliability") {
-                        ReliabilitySettingsPage(
-                            navController = navController,
-                            snackbarHostState = snackbarHostState
-                        )
-                    }
-                    composable("SettingsAutomation") {
-                        AutomationSettingsPage(
-                            navController = navController,
-                            snackbarHostState = snackbarHostState
-                        )
-                    }
-                    composable("SettingsRemoteControl") {
-                        RemoteControlSettingsPage(
-                            navController = navController,
-                            snackbarHostState = snackbarHostState,
-                            onAnnouncementFound = { announcement ->
-                                pendingRemoteAnnouncement = announcement
-                            },
-                        )
-                    }
-                    composable("SettingsStorage") {
-                        StorageSettingsPage(
-                            navController = navController,
-                            snackbarHostState = snackbarHostState
-                        )
-                    }
-                    composable("SettingsPlayback") {
-                        PlaybackSettingsPage(
-                            navController = navController,
-                            snackbarHostState = snackbarHostState
-                        )
-                    }
-                    composable("SettingsSpeech") {
-                        SpeechSettingsPage(
-                            navController = navController,
-                            snackbarHostState = snackbarHostState
-                        )
-                    }
-                    composable("play/{path}") { backStackEntry ->
-                        val encoded = backStackEntry.arguments?.getString("path")
-
-                        val path = encoded?.let { android.net.Uri.decode(it) }
-                        path?.let { PlayRecordingScreen(filePath = it, onDone = { navController.popBackStack() }, navController = navController, playback = playbackController) }
-                    }
-                    composable("edit/{path}") { backStackEntry ->
-                        val encoded = backStackEntry.arguments?.getString("path")
-                        val path = encoded?.let { android.net.Uri.decode(it) }
-                        path?.let {
-                            AudioEditorScreen(
-                                path = it,
-                                onDone = { navController.popBackStack() },
+                            onRerunAnnouncement = { rerunAnnouncement() },
+                            onManualUpdateCheck = { manualUpdateCheck() },
+                        ) }
+                        composable("SettingsUpdates") {
+                            UpdatesSettingsPage(
+                                navController = navController,
                                 snackbarHostState = snackbarHostState,
-                                playback = playbackController
+                                onManualCheck = { manualUpdateCheck() },
+                            )
+                        }
+                        composable("SettingsAppName") {
+                            AppNameSettingsPage(
+                                navController = navController,
+                                snackbarHostState = snackbarHostState
+                            )
+                        }
+                        composable("SettingsAppLooks") { AppLooksSettingsPage(
+                            navController = navController,
+                            currentTheme = themeMode,
+                            snackbarHostState = snackbarHostState,
+                            onThemeChanged = { mode ->
+                                themeMode = mode
+                            },
+                            onSeedChanged = { color ->
+                                colorSeed = color
+                            },
+                            onDynamicColorChanged = { useDynamicColors ->
+                                useDynamicColor = useDynamicColors
+                            },
+                            onExpressiveColorChanged = { useExpressiveColors ->
+                                useExpressiveColor = useExpressiveColors
+                            },
+                            onBlackAndWhiteChanged = { enabled ->
+                                useBlackAndWhite = enabled
+                            },
+                            onAmoledModeChanged = { enabled ->
+                                useAmoledMode = enabled
+                            },
+                            currentFont = selectedFont,
+                            customFontName = customFontName,
+                            onFontSelected = { font ->
+                                scope.launch { app.fontPrefs.setSelectedFont(font) }
+                            },
+                            onCustomFontSelected = { name ->
+                                scope.launch { app.fontPrefs.setCustomFont(name) }
+                            },
+                        ) }
+                        composable("SettingsAccessibility") {
+                            AccessibilitySettingsPage(
+                                navController = navController,
+                                snackbarHostState = snackbarHostState
+                            )
+                        }
+                        composable("SettingsRecording") {
+                            RecordingSettingsPage(
+                                navController = navController,
+                                snackbarHostState = snackbarHostState
+                            )
+                        }
+                        composable("SettingsReliability") {
+                            ReliabilitySettingsPage(
+                                navController = navController,
+                                snackbarHostState = snackbarHostState
+                            )
+                        }
+                        composable("SettingsAutomation") {
+                            AutomationSettingsPage(
+                                navController = navController,
+                                snackbarHostState = snackbarHostState
+                            )
+                        }
+                        composable("SettingsRemoteControl") {
+                            RemoteControlSettingsPage(
+                                navController = navController,
+                                snackbarHostState = snackbarHostState,
+                                onAnnouncementFound = { announcement ->
+                                    pendingRemoteAnnouncement = announcement
+                                },
+                            )
+                        }
+                        composable("SettingsStorage") {
+                            StorageSettingsPage(
+                                navController = navController,
+                                snackbarHostState = snackbarHostState
+                            )
+                        }
+                        composable("SettingsPlayback") {
+                            PlaybackSettingsPage(
+                                navController = navController,
+                                snackbarHostState = snackbarHostState
+                            )
+                        }
+                        composable("SettingsSpeech") {
+                            SpeechSettingsPage(
+                                navController = navController,
+                                snackbarHostState = snackbarHostState
+                            )
+                        }
+                        composable("play/{path}") { backStackEntry ->
+                            val encoded = backStackEntry.arguments?.getString("path")
+
+                            val path = encoded?.let { android.net.Uri.decode(it) }
+                            path?.let { PlayRecordingScreen(filePath = it, onDone = { navController.popBackStack() }, navController = navController, playback = playbackController) }
+                        }
+                        composable("edit/{path}") { backStackEntry ->
+                            val encoded = backStackEntry.arguments?.getString("path")
+                            val path = encoded?.let { android.net.Uri.decode(it) }
+                            path?.let {
+                                AudioEditorScreen(
+                                    path = it,
+                                    onDone = { navController.popBackStack() },
+                                    snackbarHostState = snackbarHostState,
+                                    playback = playbackController
+                                )
+                            }
+                        }
+                        composable(
+                            "OpenAboutScreen",
+
+                            ) {
+                            AboutScreen(
+                                snackbarHostState = snackbarHostState,
+                                navController = navController
+                            )
+                        }
+                        composable(
+                            "OpenSpeechModels",
+                        ) {
+                            SpeechModelsScreen(
+                                snackbarHostState = snackbarHostState,
+                                navController = navController
+                            )
+                        }
+                        composable(
+                            "OpenTermsConditionScreen",
+                        ) {
+                            TermsPage(navController = navController)
+                        }
+                        composable(
+                            "OpenPrivacyPolicyScreen",
+                        ) {
+                            PolicyPage(navController = navController)
+                        }
+                    }
+
+                    // Crash recovery is offered once per staged take on launch.
+                    // Dismissing keeps the chunks; Recover/Discard clear them.
+                    val recoverySession by app.crashRecovery.pending.collectAsState()
+                    if (recoverySession != null) {
+                        CrashRecoveryDialog(
+                            onRecover = {
+                                scope.launch {
+                                    when (val outcome = app.crashRecovery.recover()) {
+                                        is RecoveryOutcome.Recovered ->
+                                            SnackbarManager.showMessage("Recovered \"${outcome.title}\"")
+                                        is RecoveryOutcome.Failed ->
+                                            SnackbarManager.showMessage(outcome.message)
+                                    }
+                                }
+                            },
+                            onDiscard = {
+                                scope.launch {
+                                    app.crashRecovery.discard()
+                                    SnackbarManager.showMessage("Discarded the unfinished recording")
+                                }
+                            },
+                            onDismiss = { app.crashRecovery.dismiss() }
+                        )
+                    }
+
+                    // Phase 3 UI observation: RemoteConfigManager is a suspend-only
+                    // class (no StateFlow to collect), so the announcement state is a
+                    // Compose mutableStateOf in MainActivity. This effect reacts to
+                    // that state exactly as a collector would and logs the moment it
+                    // becomes non-null, plus whichever dialog gate is holding it.
+                    LaunchedEffect(
+                        pendingRemoteAnnouncement,
+                        showAnnouncementDialog,
+                        recoverySession
+                    ) {
+                        val announcement = pendingRemoteAnnouncement ?: return@LaunchedEffect
+                        RemoteConfigLogging.logAnnouncement(
+                            ANNOUNCEMENT_DIAG_TAG,
+                            "UI observed state change",
+                            announcement
+                        )
+                        val blockers = buildList<String> {
+                            if (showAnnouncementDialog) add("2.0 welcome dialog")
+                            if (recoverySession != null) add("pending crash recovery")
+                        }
+                        if (blockers.isEmpty()) {
+                            Log.d(
+                                ANNOUNCEMENT_DIAG_TAG,
+                                "RemoteAnnouncementDialog rendered for id='${announcement.id}'"
+                            )
+                        } else {
+                            Log.w(
+                                ANNOUNCEMENT_DIAG_TAG,
+                                "RemoteAnnouncementDialog NOT rendered for id='${announcement.id}' · " +
+                                    "blockedBy=$blockers"
                             )
                         }
                     }
-                    composable(
-                        "OpenAboutScreen",
 
+                    // The 2.0 welcome is topmost, but never stacked on the crash
+                    // prompt: recovery takes priority, the welcome returns after it.
+                    if (showAnnouncementDialog && recoverySession == null && pendingRemoteAnnouncement == null) {
+                        AnnouncementSheet(
+                            onStart = { dontShowAgain -> closeAnnouncement(dontShowAgain) },
+                            onDismiss = { dontShowAgain -> closeAnnouncement(dontShowAgain) },
+                        )
+                    }
+
+                    if (!showAnnouncementDialog && recoverySession == null) {
+                        pendingRemoteAnnouncement?.let { announcement ->
+                            RemoteAnnouncementDialog(
+                                announcement = announcement,
+                                onDismiss = { dismissRemoteAnnouncement() },
+                            )
+                        }
+                    }
+
+                    // Update sheet never stacks on top of the welcome, crash
+                    // recovery, or a remote announcement.
+                    if (showUpdateSheet &&
+                        !showAnnouncementDialog &&
+                        recoverySession == null &&
+                        pendingRemoteAnnouncement == null
+                    ) {
+                        availableUpdate?.let { update ->
+                            UpdateAvailableSheet(
+                                update = update,
+                                downloadState = updateDownloadState,
+                                onDismiss = { showUpdateSheet = false },
+                                onDownload = {
+                                    scope.launch { updateManager.download(applicationContext, update) }
+                                },
+                                onInstall = {
+                                    when (val outcome = updateManager.install(applicationContext)) {
+                                        is InstallOutcome.Failed ->
+                                            SnackbarManager.showMessage(outcome.message)
+                                        InstallOutcome.PermissionRequired ->
+                                            SnackbarManager.showMessage(
+                                                UpdateErrorMessages.PERMISSION_REQUIRED
+                                            )
+                                        else -> Unit
+                                    }
+                                },
+                                onDelete = { updateManager.deleteDownloadedApk(applicationContext) },
+                                onCancel = { updateManager.cancelDownload() },
+                            )
+                        }
+                    }
+
+                    if (showRemoteApplyOverlay) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.35f)),
+                            contentAlignment = Alignment.Center,
                         ) {
-                        AboutScreen(
-                            snackbarHostState = snackbarHostState,
-                            navController = navController
-                        )
+                            RemoteApplyProgressIndicator(
+                                status = remoteApplyStatus ?: RemoteApplyStatus.APPLYING_CHANGES,
+                                progress = remoteApplyProgress,
+                                modifier = Modifier.padding(horizontal = 24.dp),
+                            )
+                        }
                     }
-                    composable(
-                        "OpenSpeechModels",
-                    ) {
-                        SpeechModelsScreen(
-                            snackbarHostState = snackbarHostState,
-                            navController = navController
-                        )
-                    }
-                    composable(
-                        "OpenTermsConditionScreen",
-                    ) {
-                        TermsPage(navController = navController)
-                    }
-                    composable(
-                        "OpenPrivacyPolicyScreen",
-                    ) {
-                        PolicyPage(navController = navController)
-                    }
-                }
-
-                // Crash recovery is offered once per staged take on launch.
-                // Dismissing keeps the chunks; Recover/Discard clear them.
-                val recoverySession by app.crashRecovery.pending.collectAsState()
-                if (recoverySession != null) {
-                    CrashRecoveryDialog(
-                        onRecover = {
-                            scope.launch {
-                                when (val outcome = app.crashRecovery.recover()) {
-                                    is RecoveryOutcome.Recovered ->
-                                        SnackbarManager.showMessage("Recovered \"${outcome.title}\"")
-                                    is RecoveryOutcome.Failed ->
-                                        SnackbarManager.showMessage(outcome.message)
-                                }
-                            }
-                        },
-                        onDiscard = {
-                            scope.launch {
-                                app.crashRecovery.discard()
-                                SnackbarManager.showMessage("Discarded the unfinished recording")
-                            }
-                        },
-                        onDismiss = { app.crashRecovery.dismiss() }
-                    )
-                }
-
-                // Phase 3 UI observation: RemoteConfigManager is a suspend-only
-                // class (no StateFlow to collect), so the announcement state is a
-                // Compose mutableStateOf in MainActivity. This effect reacts to
-                // that state exactly as a collector would and logs the moment it
-                // becomes non-null, plus whichever dialog gate is holding it.
-                LaunchedEffect(
-                    pendingRemoteAnnouncement,
-                    showAnnouncementDialog,
-                    recoverySession
-                ) {
-                    val announcement = pendingRemoteAnnouncement ?: return@LaunchedEffect
-                    RemoteConfigLogging.logAnnouncement(
-                        ANNOUNCEMENT_DIAG_TAG,
-                        "UI observed state change",
-                        announcement
-                    )
-                    val blockers = buildList<String> {
-                        if (showAnnouncementDialog) add("2.0 welcome dialog")
-                        if (recoverySession != null) add("pending crash recovery")
-                    }
-                    if (blockers.isEmpty()) {
-                        Log.d(
-                            ANNOUNCEMENT_DIAG_TAG,
-                            "RemoteAnnouncementDialog rendered for id='${announcement.id}'"
-                        )
-                    } else {
-                        Log.w(
-                            ANNOUNCEMENT_DIAG_TAG,
-                            "RemoteAnnouncementDialog NOT rendered for id='${announcement.id}' · " +
-                                "blockedBy=$blockers"
-                        )
-                    }
-                }
-
-                // The 2.0 welcome is topmost, but never stacked on the crash
-                // prompt: recovery takes priority, the welcome returns after it.
-                if (showAnnouncementDialog && recoverySession == null && pendingRemoteAnnouncement == null) {
-                    AnnouncementSheet(
-                        onStart = { dontShowAgain -> closeAnnouncement(dontShowAgain) },
-                        onDismiss = { dontShowAgain -> closeAnnouncement(dontShowAgain) },
-                    )
-                }
-
-                if (!showAnnouncementDialog && recoverySession == null) {
-                    pendingRemoteAnnouncement?.let { announcement ->
-                        RemoteAnnouncementDialog(
-                            announcement = announcement,
-                            onDismiss = { dismissRemoteAnnouncement() },
-                        )
-                    }
-                }
-
-                // Update sheet never stacks on top of the welcome, crash
-                // recovery, or a remote announcement.
-                if (showUpdateSheet &&
-                    !showAnnouncementDialog &&
-                    recoverySession == null &&
-                    pendingRemoteAnnouncement == null
-                ) {
-                    availableUpdate?.let { update ->
-                        UpdateAvailableSheet(
-                            update = update,
-                            downloadState = updateDownloadState,
-                            onDismiss = { showUpdateSheet = false },
-                            onDownload = {
-                                scope.launch { updateManager.download(applicationContext, update) }
-                            },
-                            onInstall = {
-                                when (val outcome = updateManager.install(applicationContext)) {
-                                    is InstallOutcome.Failed ->
-                                        SnackbarManager.showMessage(outcome.message)
-                                    InstallOutcome.PermissionRequired ->
-                                        SnackbarManager.showMessage(
-                                            UpdateErrorMessages.PERMISSION_REQUIRED
-                                        )
-                                    else -> Unit
-                                }
-                            },
-                            onDelete = { updateManager.deleteDownloadedApk(applicationContext) },
-                            onCancel = { updateManager.cancelDownload() },
-                        )
-                    }
-                }
-
-                if (showRemoteApplyOverlay) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.35f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        RemoteApplyProgressIndicator(
-                            status = remoteApplyStatus ?: RemoteApplyStatus.APPLYING_CHANGES,
-                            progress = remoteApplyProgress,
-                            modifier = Modifier.padding(horizontal = 24.dp),
-                        )
                     }
                 }
             }

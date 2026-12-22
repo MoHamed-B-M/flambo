@@ -31,6 +31,12 @@
 - **Install flow:** Handles unknown-app-sources permission (API 26+), resumes a pending install after returning from Settings, and shares the APK via the `${applicationId}.fileprovider` `ACTION_VIEW` intent.
 - **Cleanup & cancellation:** Supports cancelling an active download and deleting the downloaded APK, resetting state back to `Idle`. JVM tests cover safe file naming and progress state.
 
+### In-app direct APK updates — Phase 4
+- **Update sheet:** Added a Material 3 expressive `UpdateAvailableSheet` with a drag handle, squircle app icon, "Update available!" headline, and "Flambo &lt;version&gt; is ready for your device" subtitle.
+- **Chips & notes:** Includes an ABI chip and an expandable "What's new" chip that reveals a "What changed on &lt;version&gt;" card with the release notes.
+- **Download file card:** Shows a "To Be Installed -" card with the APK filename and size once a download is ready, plus a circular trash action to delete it.
+- **Primary action:** A single primary button morphs between download, live progress (with cancel), install, and retry, and the sheet links out with "View release on GitHub" via `ACTION_VIEW`.
+
 ### Release size optimization
 - **Two device-specific APKs:** Release builds now split by ABI into `arm64-v8a` and `armeabi-v7a` only; the universal APK and x86/x86_64 libs are no longer produced. Each APK carries just its own native Whisper libraries.
 - **R8 full mode:** Enabled `android.enableR8.fullMode`, release minification, and resource shrinking with `proguard-android-optimize.txt`.

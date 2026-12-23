@@ -124,6 +124,9 @@ private const val ROUTE_RECORDING = "Recording"
 /** Logcat tag for the startup remote-announcement gate. */
 private const val ANNOUNCEMENT_DIAG_TAG = "RemoteAnnouncementStartup"
 
+/** Minimum time the cold-start loading indicator stays visible. */
+private const val MIN_COLD_START_LOADING_MS = 2_000L
+
 /** Maps a launcher shortcut action to the nav route it should open. */
 internal fun routeForShortcutAction(action: String?): String? = when (action) {
     RecordingShortcut.ACTION_START_RECORDING -> ROUTE_RECORDING
@@ -385,6 +388,20 @@ class MainActivity : ComponentActivity() {
 
             val cachedAppearance by app.startupState.cachedAppearance.collectAsState()
             val isAppReady by app.startupState.isAppReady.collectAsState()
+            // Record when the cold-start loading screen first appears and enforce a
+            // minimum 2s display so the indicator doesn't flash away on fast devices.
+            val loadingShownAtMs = remember { android.os.SystemClock.elapsedRealtime() }
+            var minColdStartElapsed by remember { mutableStateOf(false) }
+            LaunchedEffect(isAppReady) {
+                if (isAppReady) {
+                    val remaining =
+                        MIN_COLD_START_LOADING_MS -
+                            (android.os.SystemClock.elapsedRealtime() - loadingShownAtMs)
+                    if (remaining > 0) delay(remaining)
+                    minColdStartElapsed = true
+                }
+            }
+            val showMainUi = isAppReady && minColdStartElapsed
 
             var themeMode by remember(cachedAppearance) {
                 mutableStateOf(cachedAppearance?.themeMode ?: AppThemeMode.SYSTEM)
@@ -436,7 +453,7 @@ class MainActivity : ComponentActivity() {
                 val motionScheme = MaterialTheme.motionScheme
 
                 Crossfade(
-                    targetState = isAppReady,
+                    targetState = showMainUi,
                     label = "ColdStart",
                     modifier = Modifier.fillMaxSize(),
                 ) { ready ->

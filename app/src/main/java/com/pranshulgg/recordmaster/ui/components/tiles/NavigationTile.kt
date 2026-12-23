@@ -10,6 +10,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextStyle
 import com.pranshulgg.recordmaster.R
 import com.pranshulgg.recordmaster.ui.components.Symbol
 
@@ -23,6 +24,7 @@ fun NavigationTile(
     description: String? = null,
     leading: @Composable (() -> Unit)? = null,
     shapes: RoundedCornerShape,
+    headlineStyle: TextStyle? = null,
     onClick: () -> Unit
 ) {
     Surface(
@@ -37,7 +39,13 @@ fun NavigationTile(
             colors = ListItemDefaults.colors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
             ),
-            headlineContent = { Text(headline) },
+            headlineContent = {
+                if (headlineStyle != null) {
+                    Text(headline, style = headlineStyle)
+                } else {
+                    Text(headline)
+                }
+            },
             supportingContent = {
                 if (description != null) {
                     Text(description)

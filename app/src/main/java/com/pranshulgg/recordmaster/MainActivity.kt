@@ -59,6 +59,11 @@ import com.pranshulgg.recordmaster.screens.AboutScreen
 import com.pranshulgg.recordmaster.screens.AccessibilitySettingsPage
 import com.pranshulgg.recordmaster.screens.AppLooksSettingsPage
 import com.pranshulgg.recordmaster.screens.AppNameSettingsPage
+import com.pranshulgg.recordmaster.screens.PersonalizationSettingsScreen
+import com.pranshulgg.recordmaster.screens.RecordingAudioSettingsScreen
+import com.pranshulgg.recordmaster.screens.DataReliabilitySettingsScreen
+import com.pranshulgg.recordmaster.screens.SystemAboutSettingsScreen
+import com.pranshulgg.recordmaster.screens.DebugSettingsScreen
 import com.pranshulgg.recordmaster.screens.AutomationSettingsPage
 import com.pranshulgg.recordmaster.screens.AudioEditorScreen
 import com.pranshulgg.recordmaster.screens.HomeScreen
@@ -519,6 +524,42 @@ class MainActivity : ComponentActivity() {
                             onRerunAnnouncement = { rerunAnnouncement() },
                             onManualUpdateCheck = { manualUpdateCheck() },
                         ) }
+                        composable("SettingsPersonalization") {
+                            PersonalizationSettingsScreen(
+                                navController = navController,
+                                context = context,
+                                currentTheme = themeMode,
+                                snackbarHostState = snackbarHostState,
+                            )
+                        }
+                        composable("SettingsRecordingAudio") {
+                            RecordingAudioSettingsScreen(
+                                navController = navController,
+                                context = context,
+                                snackbarHostState = snackbarHostState,
+                            )
+                        }
+                        composable("SettingsDataReliability") {
+                            DataReliabilitySettingsScreen(
+                                navController = navController,
+                                context = context,
+                                snackbarHostState = snackbarHostState,
+                            )
+                        }
+                        composable("SettingsSystemAbout") {
+                            SystemAboutSettingsScreen(
+                                navController = navController,
+                                context = context,
+                                snackbarHostState = snackbarHostState,
+                            )
+                        }
+                        composable("SettingsDebug") {
+                            DebugSettingsScreen(
+                                navController = navController,
+                                snackbarHostState = snackbarHostState,
+                                onRerunAnnouncement = { rerunAnnouncement() },
+                            )
+                        }
                         composable("SettingsUpdates") {
                             UpdatesSettingsPage(
                                 navController = navController,

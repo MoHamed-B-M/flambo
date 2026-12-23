@@ -176,10 +176,13 @@ class PreferencesManager(private val context: Context) {
         context.recordMasterDataStore.edit { it[Keys.LAST_REMOTE_CONFIG_VERSION] = version }
     }
 
-    suspend fun activeRemoteConfigJson(): String =
+    val activeRemoteConfigJsonFlow: Flow<String> =
         context.recordMasterDataStore.data.map {
             it[Keys.ACTIVE_REMOTE_CONFIG_JSON] ?: ""
-        }.first()
+        }
+
+    suspend fun activeRemoteConfigJson(): String =
+        activeRemoteConfigJsonFlow.first()
 
     suspend fun setActiveRemoteConfigJson(json: String) {
         context.recordMasterDataStore.edit { it[Keys.ACTIVE_REMOTE_CONFIG_JSON] = json }

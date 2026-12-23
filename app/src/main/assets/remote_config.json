@@ -2,6 +2,9 @@
   "configVersion": "1",
   "remoteControlEnabled": true,
   "featureFlags": {},
+  "releaseNotesMode": "clean_text",
+  "releaseNotesCleanupRules": [],
+  "releaseNotesOverrides": {},
   "announcement": {
     "id": "beta-popup-001",
     "title": "Flambo remote message",

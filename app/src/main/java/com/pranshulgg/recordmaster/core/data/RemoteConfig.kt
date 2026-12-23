@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -100,6 +101,18 @@ data class RemoteAnnouncement(
     }
 }
 
+/** Optional regex/replacement pair applied to release notes before display. */
+data class RemoteCleanupRule(
+    val regex: String,
+    val replacement: String = "",
+) {
+    fun compileOrNull(): Regex? = runCatching { Regex(regex) }.getOrNull()
+
+    /** Applies the rule, or leaves [text] untouched when the regex is invalid. */
+    fun applyTo(text: String): String =
+        compileOrNull()?.replace(text, replacement) ?: text
+}
+
 /**
  * Cloudless remote configuration schema.
  *
@@ -112,11 +125,27 @@ data class RemoteConfig(
     val remoteControlEnabled: Boolean = false,
     val featureFlags: Map<String, Boolean> = emptyMap(),
     val announcement: RemoteAnnouncement? = null,
+    val releaseNotesMode: String = MODE_CLEAN_TEXT,
+    val releaseNotesCleanupRules: List<RemoteCleanupRule> = emptyList(),
+    val releaseNotesOverrides: Map<String, String> = emptyMap(),
 ) {
+    val normalizedReleaseNotesMode: String
+        get() = parseReleaseNotesMode(releaseNotesMode)
+
     companion object {
         val DEFAULT: RemoteConfig = RemoteConfig()
 
         const val ASSET_NAME = "remote_config.json"
+        const val MODE_CLEAN_TEXT = "clean_text"
+        const val MODE_RAW = "raw"
+        const val MODE_MARKDOWN = "markdown"
+        const val DEFAULT_RELEASE_NOTES_MODE = MODE_CLEAN_TEXT
+
+        private val VALID_MODES = setOf(MODE_CLEAN_TEXT, MODE_RAW, MODE_MARKDOWN)
+
+        /** Unknown or blank modes fall back to the safe clean-text default. */
+        fun parseReleaseNotesMode(raw: String?): String =
+            raw?.trim()?.lowercase()?.takeIf { it in VALID_MODES } ?: DEFAULT_RELEASE_NOTES_MODE
     }
 }
 
@@ -221,11 +250,42 @@ object RemoteConfigJson {
                 }
             }
 
+            val cleanupRules = root.optJSONArray("releaseNotesCleanupRules")?.let { array ->
+                buildList<RemoteCleanupRule> {
+                    for (index in 0 until array.length()) {
+                        val item = array.optJSONObject(index) ?: continue
+                        val regex = item.optString("regex").orEmpty()
+                        if (regex.isBlank()) continue
+                        val rule = RemoteCleanupRule(
+                            regex = regex,
+                            replacement = item.optString("replacement").orEmpty(),
+                        )
+                        if (rule.compileOrNull() != null) add(rule)
+                    }
+                }
+            } ?: emptyList()
+
+            val overrides = root.optJSONObject("releaseNotesOverrides")?.let { map ->
+                buildMap<String, String> {
+                    val keys = map.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val value = map.optString(key).orEmpty()
+                        if (key.isNotBlank() && value.isNotBlank()) put(key, value)
+                    }
+                }
+            } ?: emptyMap()
+
             RemoteConfig(
                 configVersion = root.optString("configVersion").ifBlank { "0" },
                 remoteControlEnabled = root.optBoolean("remoteControlEnabled", false),
                 featureFlags = featureFlags,
                 announcement = announcement,
+                releaseNotesMode = RemoteConfig.parseReleaseNotesMode(
+                    root.optString("releaseNotesMode", RemoteConfig.DEFAULT_RELEASE_NOTES_MODE)
+                ),
+                releaseNotesCleanupRules = cleanupRules,
+                releaseNotesOverrides = overrides,
             )
         }.getOrDefault(RemoteConfig.DEFAULT)
     }
@@ -240,6 +300,30 @@ object RemoteConfigJson {
                     config.featureFlags.forEach { (key, value) -> put(key, value) }
                 },
             )
+            put("releaseNotesMode", config.normalizedReleaseNotesMode)
+            if (config.releaseNotesCleanupRules.isNotEmpty()) {
+                put(
+                    "releaseNotesCleanupRules",
+                    JSONArray().apply {
+                        config.releaseNotesCleanupRules.forEach { rule ->
+                            put(
+                                JSONObject().apply {
+                                    put("regex", rule.regex)
+                                    put("replacement", rule.replacement)
+                                }
+                            )
+                        }
+                    },
+                )
+            }
+            if (config.releaseNotesOverrides.isNotEmpty()) {
+                put(
+                    "releaseNotesOverrides",
+                    JSONObject().apply {
+                        config.releaseNotesOverrides.forEach { (tag, notes) -> put(tag, notes) }
+                    },
+                )
+            }
         }
 
         config.announcement?.takeIf { it.isEnabled }?.let { announcement ->

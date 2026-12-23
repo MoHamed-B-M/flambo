@@ -29,6 +29,7 @@ import com.pranshulgg.recordmaster.core.audio.EnhanceStrength
 import com.pranshulgg.recordmaster.core.data.PreferencesManager
 import com.pranshulgg.recordmaster.core.data.AppName
 import com.pranshulgg.recordmaster.core.data.RemoteAnnouncement
+import com.pranshulgg.recordmaster.core.data.RemoteApplyResult
 import com.pranshulgg.recordmaster.core.data.RemoteConfigJson
 import com.pranshulgg.recordmaster.core.data.RemoteConfigSource
 import com.pranshulgg.recordmaster.core.data.StorageVolumes
@@ -503,6 +504,7 @@ fun RemoteControlSettingsSection(
     var pendingSource by remember { mutableStateOf<RemoteConfigSource?>(null) }
     var pendingEnable by remember { mutableStateOf(false) }
     var pendingRecover by remember { mutableStateOf(false) }
+    var showReleaseNotesDebug by remember { mutableStateOf(false) }
     var recovering by remember { mutableStateOf(false) }
     var backupSummary by remember { mutableStateOf("Checking for a safe backup…") }
 
@@ -642,6 +644,15 @@ fun RemoteControlSettingsSection(
         )
     }
 
+    if (showReleaseNotesDebug) {
+        ReleaseNotesDebugDialog(
+            app = app,
+            scope = scope,
+            showMessage = showMessage,
+            onDismiss = { showReleaseNotesDebug = false },
+        )
+    }
+
     Column {
         SettingSection(
             title = "Remote control",
@@ -705,6 +716,40 @@ fun RemoteControlSettingsSection(
                             }
                         }
                     }
+                ),
+                SettingTile.ActionTile(
+                    leading = { SettingsTileIcon(R.drawable.refresh_24px) },
+                    title = "Apply remote config now",
+                    description = "Fetch and apply $sourceLabel to refresh update-sheet release notes immediately",
+                    onClick = {
+                        scope.launch {
+                            val source = app.prefs.remoteConfigSource()
+                            val config = RemoteConfigJson.fetchOrNull(
+                                context.applicationContext ?: context,
+                                source,
+                            )
+                            if (config == null) {
+                                showMessage("Could not fetch remote config from ${source.label}. Check your connection.")
+                                return@launch
+                            }
+                            app.prefs.setLastRemoteFetchAt(System.currentTimeMillis())
+                            when (val result = app.remoteConfig.apply(config)) {
+                                is RemoteApplyResult.Applied -> showMessage(
+                                    "Applied ${source.label} · version ${result.configVersion} · " +
+                                        "notes mode ${config.normalizedReleaseNotesMode}"
+                                )
+                                is RemoteApplyResult.Skipped -> showMessage(result.reason)
+                                is RemoteApplyResult.Failed ->
+                                    showMessage("Could not apply remote config: ${result.message}")
+                            }
+                        }
+                    }
+                ),
+                SettingTile.ActionTile(
+                    leading = { SettingsTileIcon(R.drawable.bug_report_24px) },
+                    title = "Test release notes formatting",
+                    description = "Preview clean text, raw, or markdown mode and a per-version note override",
+                    onClick = { showReleaseNotesDebug = true }
                 ),
                 SettingTile.ActionTile(
                     leading = { SettingsTileIcon(R.drawable.bug_report_24px) },

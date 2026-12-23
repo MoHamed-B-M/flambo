@@ -91,7 +91,9 @@ sealed class SettingTile {
         val leading: (@Composable (() -> Unit))? = null,
         val onClick: () -> Unit,
         val colorDesc: Color = Color.Unspecified,
-        val danger: Boolean = false
+        val danger: Boolean = false,
+        val enabled: Boolean = true,
+        val bottomContent: (@Composable (() -> Unit))? = null,
     ) : SettingTile()
 
     data class NavigationTile(
@@ -230,7 +232,9 @@ fun SettingSection(
                     shapes = shape,
                     onClick = tile.onClick,
                     colorDesc = tile.colorDesc,
-                    danger = tile.danger
+                    danger = tile.danger,
+                    enabled = tile.enabled,
+                    bottomContent = tile.bottomContent,
                 )
 
                 is SettingTile.NavigationTile -> NavigationTile(

@@ -1,7 +1,9 @@
 package com.pranshulgg.recordmaster.ui.components.tiles
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -11,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 
 @Composable
 fun ActionTile(
@@ -20,27 +23,33 @@ fun ActionTile(
     shapes: RoundedCornerShape,
     onClick: () -> Unit,
     colorDesc: Color = Color.Unspecified,
-    danger: Boolean = false
+    danger: Boolean = false,
+    enabled: Boolean = true,
+    bottomContent: (@Composable (() -> Unit))? = null,
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = shapes,
     ) {
-        ListItem(
-            modifier = Modifier.clickable(
-                onClick = onClick
-            ),
-            leadingContent = leading,
-            colors = ListItemDefaults.colors(
-                containerColor = if(danger) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerLowest
-            ),
-            headlineContent = { Text(headline, color = if(danger) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface) },
-            supportingContent = {
+        Column {
+            ListItem(
+                modifier = Modifier.clickable(
+                    enabled = enabled,
+                    onClick = onClick
+                ),
+                leadingContent = leading,
+                colors = ListItemDefaults.colors(
+                    containerColor = if(danger) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerLowest
+                ),
+                headlineContent = { Text(headline, color = if(danger) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface) },
+                supportingContent = {
 
-                if (description != null) {
-                    Text(description, color = colorDesc)
+                    if (description != null) {
+                        Text(description, color = colorDesc)
+                    }
                 }
-            }
-        )
+            )
+            bottomContent?.invoke()
+        }
     }
 }

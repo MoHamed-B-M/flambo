@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -693,6 +694,7 @@ fun UpdatesSettingsPage(
     navController: NavController,
     snackbarHostState: SnackbarHostState,
     onManualCheck: () -> Unit,
+    isCheckingForUpdates: Boolean = false,
 ) {
     val app = LocalContext.current.applicationContext as RecordMasterApp
     val scope = rememberCoroutineScope()
@@ -738,8 +740,22 @@ fun UpdatesSettingsPage(
                 SettingTile.ActionTile(
                     leading = { SettingsTileIcon(R.drawable.refresh_24px) },
                     title = "Check for updates now",
-                    description = "Current version ${BuildConfig.VERSION_NAME}",
+                    description = if (isCheckingForUpdates) {
+                        "Checking for updates..."
+                    } else {
+                        "Current version ${BuildConfig.VERSION_NAME}"
+                    },
                     onClick = onManualCheck,
+                    enabled = !isCheckingForUpdates,
+                    bottomContent = if (isCheckingForUpdates) {
+                        {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
+                    } else null,
                 ),
             ),
         )

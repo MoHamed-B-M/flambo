@@ -19,7 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -27,6 +26,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -360,22 +360,36 @@ private fun UpdatePrimaryAction(
 
     when (state.status) {
         ApkDownloadStatus.DOWNLOADING -> {
-            Button(
-                onClick = {},
-                modifier = buttonModifier,
+            val progressPercent = (state.progress * 100).toInt()
+            val contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(72.dp),
                 shape = buttonShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = contentColor,
             ) {
-                CircularProgressIndicator(
-                    progress = { state.progress },
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp,
-                )
-                Spacer(Modifier.width(12.dp))
-                Text("Downloading ${(state.progress * 100).toInt()}%")
+                Column(
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = "Downloading $progressPercent%",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = contentColor,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    LinearProgressIndicator(
+                        progress = { (progressPercent / 100f).coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(50.dp)),
+                        color = contentColor,
+                        trackColor = contentColor.copy(alpha = 0.22f),
+                    )
+                }
             }
             TextButton(
                 onClick = onCancel,

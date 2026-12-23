@@ -208,20 +208,27 @@ class MainActivity : ComponentActivity() {
             val updateDownloadState by updateManager.downloadState.collectAsState()
             var showUpdateSheet by remember { mutableStateOf(false) }
             var hasRunStartupUpdateCheck by remember { mutableStateOf(false) }
+            var isCheckingForUpdates by remember { mutableStateOf(false) }
 
             fun manualUpdateCheck() {
+                if (isCheckingForUpdates) return
+                isCheckingForUpdates = true
                 scope.launch {
-                    when (val result = updateManager.checkForUpdate(includePrereleases)) {
-                        is UpdateCheckResult.Available -> {
-                            updateManager.setAvailableUpdate(result.update)
-                            showUpdateSheet = true
+                    try {
+                        when (val result = updateManager.checkForUpdate(includePrereleases)) {
+                            is UpdateCheckResult.Available -> {
+                                updateManager.setAvailableUpdate(result.update)
+                                showUpdateSheet = true
+                            }
+                            UpdateCheckResult.UpToDate -> {
+                                updateManager.cleanupStaleDownload(applicationContext, currentVersion)
+                                SnackbarManager.showMessage("Flambo is up to date")
+                            }
+                            is UpdateCheckResult.Failed ->
+                                SnackbarManager.showMessage(result.message)
                         }
-                        UpdateCheckResult.UpToDate -> {
-                            updateManager.cleanupStaleDownload(applicationContext, currentVersion)
-                            SnackbarManager.showMessage("Flambo is up to date")
-                        }
-                        is UpdateCheckResult.Failed ->
-                            SnackbarManager.showMessage(result.message)
+                    } finally {
+                        isCheckingForUpdates = false
                     }
                 }
             }
@@ -587,6 +594,7 @@ class MainActivity : ComponentActivity() {
                                 navController = navController,
                                 snackbarHostState = snackbarHostState,
                                 onManualCheck = { manualUpdateCheck() },
+                                isCheckingForUpdates = isCheckingForUpdates,
                             )
                         }
                         composable("SettingsAppName") {

@@ -1,3 +1,11 @@
+# Flambo 2.1.1
+
+Flambo 2.1.1 makes update progress clearer with linear progress bars for update checks and APK downloads.
+
+## Design & Experience
+* **Update check progress:** "Check for updates now" shows a linear progress bar and "Checking for updates..." while the check runs, and ignores repeated taps.
+* **Clearer download progress:** APK downloads show a full-width linear progress bar with the percentage above it instead of a small circular spinner.
+
 # Flambo 2.1.0
 
 Flambo 2.1.0 introduces direct in-app updates from GitHub, a redesigned onboarding flow, organized settings, and a faster cold-start experience.

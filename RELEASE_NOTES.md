@@ -23,7 +23,7 @@ Flambo 2.1.0 introduces direct in-app updates from GitHub, a redesigned onboardi
 * **Empty Trash:** Replaced the hold-to-confirm gesture with a standard single-tap button while keeping the confirmation dialog.
 * **Update Stability:** Improved handling for offline checks, download cancellation, disk errors, and invalid APK verification.
 * **Startup Crash Fix:** Resolved a crash when displaying the update sheet on Android 8 and newer.
-* **Clean Release Notes:** Update sheets now show release notes as readable text without raw Markdown symbols.
+* **Clean Release Notes:** Update sheets now show release notes as readable text without raw Markdown symbols, with formatting and per-version notes configurable remotely.
 
 ## Performance & Size
 * **Smaller APKs:** Release builds are split by device architecture so your download includes only what your device needs.

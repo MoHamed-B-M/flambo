@@ -26,7 +26,10 @@ internal object RemoteConfigLogging {
             "$label parsed config: configVersion='${config.configVersion}', " +
                 "remoteControlEnabled=${config.remoteControlEnabled}, " +
                 "featureFlags=${config.featureFlags}, " +
-                "announcementPresent=${config.announcement != null}"
+                "announcementPresent=${config.announcement != null}, " +
+                "releaseNotesMode='${config.normalizedReleaseNotesMode}', " +
+                "releaseNotesCleanupRules=${config.releaseNotesCleanupRules.size}, " +
+                "releaseNotesOverrideVersions=${config.releaseNotesOverrides.keys}"
         )
         logAnnouncement(tag, label, config.announcement)
     }

@@ -47,10 +47,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.pranshulgg.recordmaster.R
+import com.pranshulgg.recordmaster.core.data.RemoteConfig
 import com.pranshulgg.recordmaster.core.updates.ApkDownloadState
 import com.pranshulgg.recordmaster.core.updates.ApkDownloadStatus
 import com.pranshulgg.recordmaster.core.updates.AvailableUpdate
+import com.pranshulgg.recordmaster.core.updates.ReleaseNotesResolver
+import dev.jeziellago.compose.markdowntext.MarkdownText
 import java.util.Locale
 
 /**
@@ -71,9 +75,17 @@ fun UpdateAvailableSheet(
     onInstall: () -> Unit,
     onDelete: () -> Unit,
     onCancel: () -> Unit = {},
+    releaseNotesConfig: RemoteConfig = RemoteConfig.DEFAULT,
 ) {
     val context = LocalContext.current
     var showReleaseNotes by remember { mutableStateOf(false) }
+    val resolvedNotes = remember(update.releaseNotes, update.latestVersion, releaseNotesConfig) {
+        ReleaseNotesResolver.resolve(
+            rawNotes = update.releaseNotes,
+            versionTag = update.latestVersion,
+            config = releaseNotesConfig,
+        )
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -146,13 +158,25 @@ fun UpdateAvailableSheet(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = update.releaseNotes.ifBlank {
-                                "No release notes were provided for this version."
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        val notes = resolvedNotes.text.ifBlank {
+                            "No release notes were provided for this version."
+                        }
+                        when (resolvedNotes.mode) {
+                            RemoteConfig.MODE_MARKDOWN -> MarkdownText(
+                                markdown = notes,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    lineHeight = 22.sp,
+                                ),
+                                linkColor = MaterialTheme.colorScheme.primary,
+                            )
+                            RemoteConfig.MODE_RAW -> Text(
+                                text = notes,
+                                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            else -> CleanReleaseNotes(notes)
+                        }
                     }
                 }
             }
@@ -422,5 +446,45 @@ private fun formatUpdateBytes(bytes: Long): String {
         "${value.toLong()} ${units[unit]}"
     } else {
         String.format(Locale.US, "%.1f %s", value, units[unit])
+    }
+}
+
+/** Clean view-mode release notes with readable line height, paragraph gaps, and hanging bullets. */
+@Composable
+private fun CleanReleaseNotes(notes: String) {
+    val bodyStyle = MaterialTheme.typography.bodyMedium.copy(
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        lineHeight = 22.sp,
+    )
+    val paragraphs = remember(notes) {
+        notes.split(Regex("\\n\\s*\\n"))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        paragraphs.forEach { paragraph ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                paragraph.lines().filter { it.isNotBlank() }.forEach { line ->
+                    if (line.startsWith("• ")) {
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "•",
+                                style = bodyStyle,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(start = 2.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = line.removePrefix("• ").trim(),
+                                style = bodyStyle,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    } else {
+                        Text(text = line.trim(), style = bodyStyle)
+                    }
+                }
+            }
+        }
     }
 }

@@ -196,6 +196,11 @@ class MainActivity : ComponentActivity() {
             var remoteApplyProgress by remember { mutableStateOf(0f) }
             var pendingRemoteAnnouncement by remember { mutableStateOf<RemoteAnnouncement?>(null) }
 
+            val activeRemoteConfigJson by app.prefs.activeRemoteConfigJsonFlow.collectAsState(initial = "")
+            val releaseNotesConfig = remember(activeRemoteConfigJson) {
+                RemoteConfigJson.fromJson(activeRemoteConfigJson)
+            }
+
             val updateManager = remember { InAppUpdateManager() }
             val autoUpdateCheck by app.prefs.autoUpdateCheckFlow.collectAsState(initial = false)
             val includePrereleases by app.prefs.includePrereleasesFlow.collectAsState(initial = false)
@@ -824,6 +829,7 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onDelete = { updateManager.deleteDownloadedApk(applicationContext) },
                                 onCancel = { updateManager.cancelDownload() },
+                                releaseNotesConfig = releaseNotesConfig,
                             )
                         }
                     }

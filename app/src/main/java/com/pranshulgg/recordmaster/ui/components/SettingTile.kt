@@ -100,6 +100,7 @@ sealed class SettingTile {
         override val title: String,
         override val description: String? = null,
         val leading: (@Composable (() -> Unit))? = null,
+        val headlineStyle: TextStyle? = null,
         val onClick: () -> Unit
     ) : SettingTile()
 
@@ -242,6 +243,7 @@ fun SettingSection(
                     description = tile.description,
                     leading = tile.leading,
                     shapes = shape,
+                    headlineStyle = tile.headlineStyle,
                     onClick = tile.onClick
                 )
 

@@ -55,11 +55,16 @@ import com.github.skydoves.colorpicker.compose.ColorPickerController
 import com.pranshulgg.recordmaster.BuildConfig
 import com.pranshulgg.recordmaster.R
 import com.pranshulgg.recordmaster.RecordMasterApp
+import com.pranshulgg.recordmaster.core.data.StorageVolumes
+import com.pranshulgg.recordmaster.core.data.AppName
 import com.pranshulgg.recordmaster.core.data.CustomFontStore
 import com.pranshulgg.recordmaster.core.data.RemoteAnnouncement
 import com.pranshulgg.recordmaster.core.domain.AnimationSpeed
 import com.pranshulgg.recordmaster.core.domain.AppFont
+import com.pranshulgg.recordmaster.core.domain.AutoSaveInterval
+import com.pranshulgg.recordmaster.core.domain.RecordingFormat
 import com.pranshulgg.recordmaster.helpers.PreferencesHelper
+import com.pranshulgg.recordmaster.core.record.AutomationTriggers
 import com.pranshulgg.recordmaster.ui.components.ColorPickerSheetTheme
 import com.pranshulgg.recordmaster.ui.components.SettingSection
 import com.pranshulgg.recordmaster.ui.components.SettingTile
@@ -404,7 +409,7 @@ fun AccessibilitySettingsPage(
     // Either switch turns motion off; the speed choice only matters when it is on.
     val motionReduced = reduceAnimations || systemReducedMotion
 
-    SettingsDetailPage("Accessibility", navController, snackbarHostState) {
+    SettingsDetailPage("Motion & animation", navController, snackbarHostState) {
         MotionPreview(
             reduced = motionReduced,
             speed = animationSpeed.multiplier,
@@ -737,6 +742,216 @@ fun UpdatesSettingsPage(
                     onClick = onManualCheck,
                 ),
             ),
+        )
+    }
+}
+
+
+// ---- Category sub-screens (Phase 3) ----
+
+@Composable
+fun PersonalizationSettingsScreen(
+    navController: NavController,
+    context: android.content.Context,
+    currentTheme: AppThemeMode,
+    snackbarHostState: SnackbarHostState,
+) {
+    val app = context.applicationContext as RecordMasterApp
+    val reduceAnimations by app.prefs.reduceAnimationsFlow.collectAsState(initial = false)
+    val animationSpeed by app.prefs.animationSpeedFlow.collectAsState(initial = AnimationSpeed.Default)
+    val appName by app.prefs.appNameFlow.collectAsState(initial = AppName.FLAMBO)
+    val systemReducedMotion = rememberSystemReducedMotion()
+
+    val wallpaperColor = PreferencesHelper.getBool("useDynamicColors") ?: false
+    val customColor = PreferencesHelper.getBool("useCustomColor") ?: false
+    val blackAndWhite = AppearancePreferences.blackAndWhite
+    val amoledMode = AppearancePreferences.amoledMode
+    val colorSource = when {
+        blackAndWhite -> if (amoledMode) "Black and white \u00B7 AMOLED" else "Black and white"
+        wallpaperColor -> "Wallpaper colors"
+        customColor -> "Custom color"
+        else -> "Default color"
+    }
+    val appNameLabel = appName.labelRes?.let { context.getString(it) } ?: "Flambo"
+    val motionLabel = when {
+        systemReducedMotion -> "Android reduced motion"
+        reduceAnimations -> "Reduced motion"
+        else -> "Full motion \u00B7 ${animationSpeed.label}"
+    }
+
+    SettingsDetailPage("Personalization", navController, snackbarHostState) {
+        SettingSection(
+            tiles = listOf(
+                SettingTile.NavigationTile(
+                    leading = { SettingsTileIcon(R.drawable.routine_24px) },
+                    title = "App looks",
+                    description = "${currentTheme.storageValue} theme \u00B7 $colorSource",
+                    onClick = { navController.navigate("SettingsAppLooks") }
+                ),
+                SettingTile.NavigationTile(
+                    leading = { SettingsTileIcon(R.drawable.label_24px) },
+                    title = "App name",
+                    description = appNameLabel,
+                    onClick = { navController.navigate("SettingsAppName") }
+                ),
+                SettingTile.NavigationTile(
+                    leading = { SettingsTileIcon(R.drawable.accessibility_new_24px) },
+                    title = "Motion & animation",
+                    description = motionLabel,
+                    onClick = { navController.navigate("SettingsAccessibility") }
+                )
+            )
+        )
+    }
+}
+
+@Composable
+fun RecordingAudioSettingsScreen(
+    navController: NavController,
+    context: android.content.Context,
+    snackbarHostState: SnackbarHostState
+) {
+    val app = context.applicationContext as RecordMasterApp
+    val format by app.prefs.recordingFormatFlow.collectAsState(initial = RecordingFormat.DEFAULT)
+    val stereoRecording by app.prefs.stereoRecordingFlow.collectAsState(initial = false)
+    val noiseReduction by app.prefs.noiseReductionFlow.collectAsState(initial = true)
+    val speed by app.prefs.playbackSpeedFlow.collectAsState(initial = 1f)
+    val languageTag by app.prefs.sttLanguageFlow.collectAsState(initial = "")
+    val automationOn = PreferencesHelper.getBool(AutomationTriggers.PREF_KEY) ?: false
+
+    SettingsDetailPage("Recording & Audio", navController, snackbarHostState) {
+        SettingSection(
+            tiles = listOf(
+                SettingTile.NavigationTile(
+                    leading = { SettingsTileIcon(R.drawable.graphic_eq_24px) },
+                    title = "Recording",
+                    description = "${format.shortLabel} \u00B7 ${if (stereoRecording) "Stereo" else "Mono"} \u00B7 Noise reduction ${if (noiseReduction) "on" else "off"}",
+                    onClick = { navController.navigate("SettingsRecording") }
+                ),
+                SettingTile.NavigationTile(
+                    leading = { SettingsTileIcon(R.drawable.play_arrow_24px) },
+                    title = "Playback",
+                    description = "Default speed ${playbackSpeedLabel(speed)}",
+                    onClick = { navController.navigate("SettingsPlayback") }
+                ),
+                SettingTile.NavigationTile(
+                    leading = { SettingsTileIcon(R.drawable.notes_24px) },
+                    title = "Speech-to-text",
+                    description = "Whisper \u00B7 ${whisperLanguageLabel(languageTag)}",
+                    onClick = { navController.navigate("SettingsSpeech") }
+                ),
+                SettingTile.NavigationTile(
+                    leading = { SettingsTileIcon(R.drawable.fiber_manual_record_24px) },
+                    title = "Automation",
+                    description = if (automationOn) "On \u00B7 Shortcuts allowed" else "Off \u00B7 Shortcuts blocked",
+                    onClick = { navController.navigate("SettingsAutomation") }
+                )
+            )
+        )
+    }
+}
+
+@Composable
+fun DataReliabilitySettingsScreen(
+    navController: NavController,
+    context: android.content.Context,
+    snackbarHostState: SnackbarHostState
+) {
+    val app = context.applicationContext as RecordMasterApp
+    val volumes = remember { StorageVolumes.list(context) }
+    val volumeId by app.prefs.recordingsVolumeFlow.collectAsState(initial = StorageVolumes.ID_DEFAULT)
+    val folderUri by app.prefs.recordingsFolderUriFlow.collectAsState(initial = "")
+    val autoSaveInterval by app.prefs.autoSaveIntervalFlow.collectAsState(initial = AutoSaveInterval.Default)
+    val volumeLabel = if (folderUri.isNotBlank()) {
+        StorageVolumes.folderDisplayName(context, folderUri)
+    } else {
+        volumes.firstOrNull { it.id == volumeId }?.label ?: "Phone storage (Recorder)"
+    }
+
+    SettingsDetailPage("Data & Reliability", navController, snackbarHostState) {
+        SettingSection(
+            tiles = listOf(
+                SettingTile.NavigationTile(
+                    leading = { SettingsTileIcon(R.drawable.storage_24px) },
+                    title = "Storage",
+                    description = volumeLabel,
+                    onClick = { navController.navigate("SettingsStorage") }
+                ),
+                SettingTile.NavigationTile(
+                    leading = { SettingsTileIcon(R.drawable.privacy_tip_24px) },
+                    title = "Auto-backup",
+                    description = "Crash recovery \u00B7 ${autoSaveInterval.label}",
+                    onClick = { navController.navigate("SettingsReliability") }
+                )
+            )
+        )
+    }
+}
+
+@Composable
+fun SystemAboutSettingsScreen(
+    navController: NavController,
+    context: android.content.Context,
+    snackbarHostState: SnackbarHostState,
+) {
+    val app = context.applicationContext as RecordMasterApp
+    val remoteControlEnabled by app.prefs.remoteControlEnabledFlow.collectAsState(initial = false)
+    val autoUpdateCheck by app.prefs.autoUpdateCheckFlow.collectAsState(initial = false)
+    val includePrereleases by app.prefs.includePrereleasesFlow.collectAsState(initial = false)
+
+    SettingsDetailPage("System & About", navController, snackbarHostState) {
+        SettingSection(
+            tiles = listOf(
+                SettingTile.NavigationTile(
+                    leading = { SettingsTileIcon(R.drawable.refresh_24px) },
+                    title = "App updates",
+                    description = when {
+                        autoUpdateCheck && includePrereleases -> "Auto-check on \u00B7 Including betas"
+                        autoUpdateCheck -> "Auto-check on \u00B7 Stable only"
+                        includePrereleases -> "Manual checks \u00B7 Including betas"
+                        else -> "Manual checks \u00B7 Stable only"
+                    },
+                    onClick = { navController.navigate("SettingsUpdates") }
+                ),
+                SettingTile.NavigationTile(
+                    leading = { SettingsTileIcon(R.drawable.settings_outlined_24px) },
+                    title = "Remote control",
+                    description = if (remoteControlEnabled) "On \u00B7 Remote config & fixes allowed" else "Off \u00B7 Local defaults only",
+                    onClick = { navController.navigate("SettingsRemoteControl") }
+                ),
+                SettingTile.NavigationTile(
+                    leading = { SettingsTileIcon(R.drawable.info_24px) },
+                    title = "About app",
+                    description = "Terms, version, license, and more",
+                    onClick = { navController.navigate("OpenAboutScreen") }
+                )
+            )
+        )
+    }
+}
+
+@Composable
+fun DebugSettingsScreen(
+    navController: NavController,
+    snackbarHostState: SnackbarHostState,
+    onRerunAnnouncement: () -> Unit
+) {
+    SettingsDetailPage("Debug", navController, snackbarHostState) {
+        SettingSection(
+            tiles = listOf(
+                SettingTile.ActionTile(
+                    leading = { SettingsTileIcon(R.drawable.bug_report_24px) },
+                    title = "Rerun 2.0 Announcement",
+                    description = "Reset to 1.7.4 and show the welcome now",
+                    onClick = onRerunAnnouncement
+                ),
+                SettingTile.NavigationTile(
+                    leading = { SettingsTileIcon(R.drawable.settings_outlined_24px) },
+                    title = "Remote config / backup debug tools",
+                    description = "Open remote control for backup and recovery tools",
+                    onClick = { navController.navigate("SettingsRemoteControl") }
+                )
+            )
         )
     }
 }

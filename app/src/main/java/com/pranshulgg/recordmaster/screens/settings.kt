@@ -1,6 +1,7 @@
 package com.pranshulgg.recordmaster.screens
 
 import android.content.Context
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,21 +19,23 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import com.pranshulgg.recordmaster.BuildConfig
 import com.pranshulgg.recordmaster.R
 import com.pranshulgg.recordmaster.RecordMasterApp
 import com.pranshulgg.recordmaster.core.data.StorageVolumes
+import com.pranshulgg.recordmaster.core.data.AppName
 import com.pranshulgg.recordmaster.core.domain.AnimationSpeed
 import com.pranshulgg.recordmaster.core.domain.AutoSaveInterval
 import com.pranshulgg.recordmaster.core.domain.RecordingFormat
-import com.pranshulgg.recordmaster.core.domain.RecordingQuality
-import com.pranshulgg.recordmaster.core.data.PreferencesManager
-import com.pranshulgg.recordmaster.core.data.AppName
-import com.pranshulgg.recordmaster.core.record.AutomationTriggers
 import com.pranshulgg.recordmaster.helpers.PreferencesHelper
 import com.pranshulgg.recordmaster.ui.components.SettingSection
 import com.pranshulgg.recordmaster.ui.components.SettingTile
@@ -43,9 +46,8 @@ import com.pranshulgg.recordmaster.ui.theme.AppThemeMode
 import com.pranshulgg.recordmaster.ui.theme.AppearancePreferences
 
 /**
- * Settings is an index, not a form: every group of controls is one row that
- * opens its own screen (see [settingsCategories.kt]). Each row keeps showing
- * the group's current value so the top level stays readable without a tap.
+ * Settings is an index of category cards. Each card opens a dedicated
+ * sub-screen (see [settingsCategories.kt]) so the top level stays short.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -61,8 +63,6 @@ fun SettingsPage(
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val volumes = remember { StorageVolumes.list(context) }
 
-    val quality by app.prefs.qualityFlow.collectAsState(initial = RecordingQuality.HIGH)
-    val noiseReduction by app.prefs.noiseReductionFlow.collectAsState(initial = true)
     val format by app.prefs.recordingFormatFlow.collectAsState(initial = RecordingFormat.DEFAULT)
     val stereoRecording by app.prefs.stereoRecordingFlow.collectAsState(initial = false)
     val volumeId by app.prefs.recordingsVolumeFlow.collectAsState(initial = StorageVolumes.ID_DEFAULT)
@@ -82,11 +82,13 @@ fun SettingsPage(
 
     // SharedPreferences has no flow. Reading it without `remember` means the
     // row refreshes when this screen recomposes on the way back from a detail.
-    val automationOn = PreferencesHelper.getBool(AutomationTriggers.PREF_KEY) ?: false
     val wallpaperColor = PreferencesHelper.getBool("useDynamicColors") ?: false
     val customColor = PreferencesHelper.getBool("useCustomColor") ?: false
     val blackAndWhite = AppearancePreferences.blackAndWhite
     val amoledMode = AppearancePreferences.amoledMode
+
+    var debugTapCount by rememberSaveable { mutableIntStateOf(0) }
+    var debugUnlocked by rememberSaveable { mutableStateOf(BuildConfig.DEBUG) }
 
     val colorSource = when {
         blackAndWhite -> if (amoledMode) "Black and white \u00B7 AMOLED" else "Black and white"
@@ -94,6 +96,7 @@ fun SettingsPage(
         customColor -> "Custom color"
         else -> "Default color"
     }
+    val appNameLabel = appName.labelRes?.let { context.getString(it) } ?: "Flambo"
     val volumeLabel = if (folderUri.isNotBlank()) {
         StorageVolumes.folderDisplayName(context, folderUri)
     } else {
@@ -105,11 +108,32 @@ fun SettingsPage(
         else -> "Full motion \u00B7 ${animationSpeed.label}"
     }
 
+    val personalizationSummary = "${currentTheme.storageValue} theme \u00B7 $colorSource \u00B7 $appNameLabel \u00B7 $motionLabel"
+    val recordingAudioSummary = "${format.shortLabel} \u00B7 ${if (stereoRecording) "Stereo" else "Mono"} \u00B7 ${playbackSpeedLabel(speed)} \u00B7 ${whisperLanguageLabel(languageTag)}"
+    val dataReliabilitySummary = "$volumeLabel \u00B7 Auto-backup ${autoSaveInterval.label}"
+    val systemAboutSummary = when {
+        autoUpdateCheck && includePrereleases -> "Auto-check on \u00B7 Including betas \u00B7 ${if (remoteControlEnabled) "Remote control on" else "Remote control off"}"
+        autoUpdateCheck -> "Auto-check on \u00B7 ${if (remoteControlEnabled) "Remote control on" else "Remote control off"}"
+        else -> "Manual updates \u00B7 ${if (remoteControlEnabled) "Remote control on" else "Remote control off"}"
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             LargeTopAppBar(
-                title = { Text("Settings") },
+                title = {
+                    Text(
+                        "Settings",
+                        modifier = Modifier.clickable {
+                            if (!debugUnlocked) {
+                                debugTapCount += 1
+                                if (debugTapCount >= 7) {
+                                    debugUnlocked = true
+                                }
+                            }
+                        }
+                    )
+                },
                 navigationIcon = {
                     IconButton(
                         onClick = { navController.popBackStack() }
@@ -131,160 +155,56 @@ fun SettingsPage(
                 .fillMaxSize()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = PaddingValues(
-                top = 4.dp,
+                top = 8.dp,
                 bottom = innerPadding.calculateBottomPadding() + 16.dp
             ),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
                 SettingSection(
-                    title = "Appearance",
                     tiles = listOf(
                         SettingTile.NavigationTile(
                             leading = { SettingsTileIcon(R.drawable.routine_24px) },
-                            title = "App looks",
-                            description = "${currentTheme.storageValue} theme \u00B7 $colorSource",
-                            onClick = { navController.navigate("SettingsAppLooks") }
+                            title = "Personalization",
+                            description = personalizationSummary,
+                            onClick = { navController.navigate("SettingsPersonalization") }
                         ),
-                        SettingTile.NavigationTile(
-                            leading = { SettingsTileIcon(R.drawable.label_24px) },
-                            title = "App name",
-                            description = appName.labelRes?.let { context.getString(it) } ?: "Flambo",
-                            onClick = { navController.navigate("SettingsAppName") }
-                        )
-                    )
-                )
-            }
-            item {
-                SettingSection(
-                    title = "Recording",
-                    tiles = listOf(
                         SettingTile.NavigationTile(
                             leading = { SettingsTileIcon(R.drawable.graphic_eq_24px) },
-                            title = "Recording",
-                            description = "${format.shortLabel} \u00B7 ${if (stereoRecording) "Stereo" else "Mono"} \u00B7 Noise reduction ${if (noiseReduction) "on" else "off"}",
-                            onClick = { navController.navigate("SettingsRecording") }
-                        ),
-                        SettingTile.NavigationTile(
-                            leading = { SettingsTileIcon(R.drawable.fiber_manual_record_24px) },
-                            title = "Automation",
-                            description = if (automationOn) "On \u00B7 Shortcuts allowed" else "Off \u00B7 Shortcuts blocked",
-                            onClick = { navController.navigate("SettingsAutomation") }
+                            title = "Recording & Audio",
+                            description = recordingAudioSummary,
+                            onClick = { navController.navigate("SettingsRecordingAudio") }
                         ),
                         SettingTile.NavigationTile(
                             leading = { SettingsTileIcon(R.drawable.storage_24px) },
-                            title = "Storage",
-                            description = volumeLabel,
-                            onClick = { navController.navigate("SettingsStorage") }
-                        )
-                    )
-                )
-            }
-            item {
-                SettingSection(
-                    title = "Reliability",
-                    tiles = listOf(
-                        SettingTile.NavigationTile(
-                            leading = { SettingsTileIcon(R.drawable.privacy_tip_24px) },
-                            title = "Auto-backup",
-                            description = "Crash recovery \u00B7 ${autoSaveInterval.label}",
-                            onClick = { navController.navigate("SettingsReliability") }
-                        )
-                    )
-                )
-            }
-            item {
-                SettingSection(
-                    title = "Updates",
-                    tiles = listOf(
-                        SettingTile.NavigationTile(
-                            leading = { SettingsTileIcon(R.drawable.refresh_24px) },
-                            title = "App updates",
-                            description = when {
-                                autoUpdateCheck && includePrereleases -> "Auto-check on · Including betas"
-                                autoUpdateCheck -> "Auto-check on · Stable only"
-                                includePrereleases -> "Manual checks · Including betas"
-                                else -> "Manual checks · Stable only"
-                            },
-                            onClick = { navController.navigate("SettingsUpdates") }
-                        )
-                    )
-                )
-            }
-            item {
-                SettingSection(
-                    title = "Advanced",
-                    tiles = listOf(
-                        SettingTile.NavigationTile(
-                            leading = { SettingsTileIcon(R.drawable.settings_outlined_24px) },
-                            title = "Remote control",
-                            description = if (remoteControlEnabled) {
-                                "On · Remote config & fixes allowed"
-                            } else {
-                                "Off · Local defaults only"
-                            },
-                            onClick = { navController.navigate("SettingsRemoteControl") }
-                        )
-                    )
-                )
-            }
-            item {
-                SettingSection(
-                    title = "Playback & speech",
-                    tiles = listOf(
-                        SettingTile.NavigationTile(
-                            leading = { SettingsTileIcon(R.drawable.play_arrow_24px) },
-                            title = "Playback",
-                            description = "Default speed ${playbackSpeedLabel(speed)}",
-                            onClick = { navController.navigate("SettingsPlayback") }
+                            title = "Data & Reliability",
+                            description = dataReliabilitySummary,
+                            onClick = { navController.navigate("SettingsDataReliability") }
                         ),
                         SettingTile.NavigationTile(
-                            leading = { SettingsTileIcon(R.drawable.notes_24px) },
-                            title = "Speech-to-text",
-                            description = "Whisper \u00B7 ${whisperLanguageLabel(languageTag)}",
-                            onClick = { navController.navigate("SettingsSpeech") }
-                        )
-                    )
-                )
-            }
-            item {
-                SettingSection(
-                    title = "Accessibility",
-                    tiles = listOf(
-                        SettingTile.NavigationTile(
-                            leading = { SettingsTileIcon(R.drawable.accessibility_new_24px) },
-                            title = "Motion & animation",
-                            description = motionLabel,
-                            onClick = { navController.navigate("SettingsAccessibility") }
-                        )
-                    )
-                )
-            }
-            item {
-                SettingSection(
-                    title = "Additional",
-                    tiles = listOf(
-                        SettingTile.NavigationTile(
                             leading = { SettingsTileIcon(R.drawable.info_24px) },
-                            title = "About app",
-                            description = "Terms, Version, License, and More",
-                            onClick = { navController.navigate("OpenAboutScreen") }
+                            title = "System & About",
+                            description = systemAboutSummary,
+                            onClick = { navController.navigate("SettingsSystemAbout") }
                         )
                     )
                 )
             }
-            item {
-                SettingSection(
-                    title = "Debug",
-                    tiles = listOf(
-                        SettingTile.ActionTile(
-                            leading = { SettingsTileIcon(R.drawable.bug_report_24px) },
-                            title = "Rerun 2.0 Announcement",
-                            description = "Reset to 1.7.4 and show the welcome now",
-                            onClick = onRerunAnnouncement
+
+            if (debugUnlocked) {
+                item {
+                    SettingSection(
+                        title = "Debug",
+                        tiles = listOf(
+                            SettingTile.NavigationTile(
+                                leading = { SettingsTileIcon(R.drawable.bug_report_24px) },
+                                title = "Debug tools",
+                                description = "Announcement replay and remote config tools",
+                                onClick = { navController.navigate("SettingsDebug") }
+                            )
                         )
                     )
-                )
+                }
             }
         }
     }

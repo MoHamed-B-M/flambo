@@ -16,10 +16,10 @@
 - **Remote config source toggle:** Remote config can be fetched from GitHub `main` (stable, default) or `2.0` (beta) via a Settings toggle; manual check and startup apply use the selected source. Failed/offline fetches still show no overlay and do not stamp fake state. A popup example config is included at `app/src/main/assets/remote_config.popup.example.json`.
 - **Settings restructure:** Settings are reorganized into clear categories (Personalization, Recording & Audio, Data & Reliability, System & About) with a cleaner index, dynamic subtitles that reflect current values, and a hidden debug/tools entry. Motion controls are labeled **Motion & animation**; existing routes and behaviors remain intact.
 
-### Cold-start loading screen - Phase 1
-- **Material 3 Expressive:** Upgraded `material3` to `1.5.0-alpha06` to get `LoadingIndicator` / `ContainedLoadingIndicator`, `ExperimentalMaterial3ExpressiveApi`, `MaterialShapes`, and the transitive `graphics-shapes` dependency.
-- **Loading indicators:** Added `LoadingIndicators.kt` with `OfficialExpressiveLoadingIndicator` (material 3 contained indicator tinted with `primary` / `primaryContainer`) and `ExpressiveShapeMorphLoadingIndicator` (140.dp rotating shape with smooth corners morphing between 8.dp and 32.dp).
-- **Cold-start loading screen:** Added `ColdStartLoadingScreen` with a solid `MaterialTheme.colorScheme.background` and a single large centered shape-morphing indicator.
+### Cold-start loading screen
+- **Material 3 Expressive:** Upgraded `material3` to `1.5.0-alpha06` for official `LoadingIndicator` / `ContainedLoadingIndicator` APIs (`ExperimentalMaterial3ExpressiveApi`) (compatible with this project's AGP/compileSdk).
+- **Loading indicator:** Uses the official Material 3 Expressive `ContainedLoadingIndicator` on the cold-start screen (large, centered) on a solid `MaterialTheme.colorScheme.background`.
+- **Minimum display time:** Cold-start loading stays visible for at least 2 seconds while real startup runs in parallel, then crossfades into the main UI.
 - **Async startup gating:** Added `AppStartupState` with `isAppReady` and a cached appearance snapshot. Font/theme preferences, Room warm-up, stale-part cleanup, default-folder indexing + `StorageWatcher`, and the cached remote config load off the main thread; `MainActivity` shows `ColdStartLoadingScreen` until ready, then crossfades into the main UI. Removed the blocking `runBlocking` font read from theme composition.
 - **Launch theme:** Aligned `android:windowBackground` (day and night), `windowSplashScreenBackground`, and `postSplashScreenTheme` to the same dark Material You color (`@color/launch_background`), using `androidx.core:core-splashscreen` and `installSplashScreen()` so cold start never flashes white or dark gray.
 

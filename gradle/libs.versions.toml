@@ -11,7 +11,6 @@ composeBom = "2025.10.01"
 # 1.5.0-alpha06 provides the Material 3 Expressive LoadingIndicator APIs
 # (LoadingIndicator, ContainedLoadingIndicator, ExperimentalMaterial3ExpressiveApi,
 # MaterialShapes) and brings androidx.graphics:graphics-shapes-android transitively.
-# 1.4.0 only has LoadingIndicatorTokens and lacks the indicator implementation.
 material3 = "1.5.0-alpha06"
 materialKolor = "5.0.0-alpha02"
 nav_compose = "2.9.5"

@@ -391,7 +391,7 @@ class RecordingRepository(
         runCatching {
             val root = recordingsDir()
             val garbage = garbageDir()
-            val known = (dao.getAllPaths() + dao.getAllEnhancedPaths()).toMutableSet()
+            val known = knownPaths()
             val treeUri = runCatching { safFolderUriProvider?.invoke() }.getOrNull().orEmpty()
             val canScanFilesystem = StorageAccess.canScanFilesystem(appContext, root)
             val hasAudioPermission = StorageAccess.hasAudioReadPermission(appContext)
@@ -412,21 +412,22 @@ class RecordingRepository(
                 for ((file, trashed) in candidates) {
                     val ext = file.extension.lowercase()
                     val mime = guessMimeType(file.name)
+                    val filePath = stablePath(file.absolutePath)
                     val reason = when {
                         !isSupportedAudio(file.name, mime) -> "skip:unsupported-extension"
                         file.name.startsWith(TEMP_PREFIX) -> "skip:temp-prefix"
                         file.nameWithoutExtension.endsWith(ENHANCED_SUFFIX) -> "skip:enhanced-copy"
-                        !known.add(file.absolutePath) -> "skip:already-known"
+                        !known.add(filePath) -> "skip:already-known"
                         else -> null
                     }
                     if (reason != null) {
-                        Log.d(TAG, "file name=${file.name} ext=$ext mime=$mime size=${file.length()} trashed=$trashed path=${file.absolutePath} -> $reason")
+                        Log.d(TAG, "file name=${file.name} ext=$ext mime=$mime size=${file.length()} trashed=$trashed path=$filePath -> $reason")
                         continue
                     }
-                    val imported = runCatching { insertForeignFile(file, file.absolutePath, trashed) }
-                        .onFailure { Log.w(TAG, "file import failed name=${file.name} path=${file.absolutePath}", it) }
+                    val imported = runCatching { insertForeignFile(file, filePath, trashed) }
+                        .onFailure { Log.w(TAG, "file import failed name=${file.name} path=$filePath", it) }
                         .getOrDefault(false)
-                    Log.i(TAG, "file name=${file.name} ext=$ext mime=$mime size=${file.length()} trashed=$trashed path=${file.absolutePath} -> ${if (imported) "imported" else "insert-failed-or-duplicate"}")
+                    Log.i(TAG, "file name=${file.name} ext=$ext mime=$mime size=${file.length()} trashed=$trashed path=$filePath -> ${if (imported) "imported" else "insert-failed-or-duplicate"}")
                     if (imported) added++
                 }
 
@@ -517,7 +518,7 @@ class RecordingRepository(
     suspend fun syncSafTreeUri(treeUriString: String): Int = withContext(Dispatchers.IO) {
         runCatching {
             if (treeUriString.isBlank()) return@runCatching 0
-            val known = (dao.getAllPaths() + dao.getAllEnhancedPaths()).toMutableSet()
+            val known = knownPaths()
             val added = syncSafTreeInternal(treeUriString, known)
             if (added > 0) storageTick.value++
             added
@@ -616,8 +617,8 @@ class RecordingRepository(
             duration = durationMs
         )
         return runCatching {
-            dao.insert(row)
-        }.onFailure { Log.w(TAG, "insertForeignDocument failed name=$name path=$path mime=${doc.type}", it) }.isSuccess
+            dao.insertIfAbsent(row) > 0L
+        }.onFailure { Log.w(TAG, "insertForeignDocument failed name=$name path=$path mime=${doc.type}", it) }.getOrDefault(false)
     }
 
     /**
@@ -689,7 +690,7 @@ class RecordingRepository(
                         name, path, size.coerceAtLeast(0L), createdAt
                     )
                     val title = name.substringBeforeLast('.', name).ifBlank { "Recording" }
-                    dao.insert(
+                    dao.insertIfAbsent(
                         Recording(
                             title = title,
                             filePath = path,
@@ -700,9 +701,9 @@ class RecordingRepository(
                             fileSize = size.coerceAtLeast(0L),
                             duration = durationMs,
                         )
-                    )
+                    ) > 0L
                 }.onFailure { Log.w(TAG, "MediaStore import failed name=$name uri=$path", it) }
-                    .isSuccess
+                    .getOrDefault(false)
                 Log.i(TAG, "MediaStore file name=$name ext=$ext mime=$mime size=$size uri=$path -> ${if (imported) "imported" else "insert-failed-or-duplicate"}")
                 if (imported) added++
             }
@@ -727,7 +728,7 @@ class RecordingRepository(
         val size = file.length().takeIf { it > 0 } ?: 0L
         val durationMs = readDurationWithFallback(file.name, path, size, modified)
         return runCatching {
-            dao.insert(
+            dao.insertIfAbsent(
                 Recording(
                     title = file.nameWithoutExtension.ifBlank { "Recording" },
                     filePath = path,
@@ -739,9 +740,26 @@ class RecordingRepository(
                     fileSize = size,
                     duration = durationMs
                 )
-            )
-        }.isSuccess
+            ) > 0L
+        }.getOrDefault(false)
     }
+
+    /**
+     * Stable identifier for a filesystem path: canonical path when the file
+     * can be resolved, otherwise the absolute path. Content URIs are already
+     * stable and are kept verbatim.
+     */
+    private fun stablePath(path: String): String =
+        if (path.isBlank() || AudioFileStore.isContentUri(path)) {
+            path
+        } else {
+            runCatching { File(path).canonicalPath }.getOrDefault(File(path).absolutePath)
+        }
+
+    /** All indexed identifiers normalized for canonical-path / content-URI dedup. */
+    private suspend fun knownPaths(): MutableSet<String> =
+        (dao.getAllPaths() + dao.getAllEnhancedPaths())
+            .mapTo(mutableSetOf()) { stablePath(it) }
 
     /**
      * Reads duration when MediaMetadataRetriever can decode the file; when it

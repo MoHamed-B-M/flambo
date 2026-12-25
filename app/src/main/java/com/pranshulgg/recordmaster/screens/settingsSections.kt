@@ -840,6 +840,16 @@ fun StorageSettingsSection(
     val currentVolume by app.prefs.recordingsVolumeFlow.collectAsState(initial = StorageVolumes.ID_DEFAULT)
     val folderUri by app.prefs.recordingsFolderUriFlow.collectAsState(initial = "")
     var audioGranted by remember { mutableStateOf(StorageAccess.hasAudioReadPermission(context)) }
+    var rescanInProgress by remember { mutableStateOf(false) }
+
+    // Rescan whenever the Storage settings screen is opened so files added
+    // externally while the app was closed are indexed immediately.
+    LaunchedEffect(Unit) {
+        scope.launch {
+            Log.i("FolderScan", "storageScreenOpen: triggering rescan folderUri=$folderUri")
+            app.indexSelectedFolder()
+        }
+    }
 
     val audioPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -935,6 +945,31 @@ fun StorageSettingsSection(
                     onClick = { folderLauncher.launch(null) }
                 )
             )
+            add(
+                SettingTile.ActionTile(
+                    leading = { SettingsTileIcon(R.drawable.refresh_24px) },
+                    title = "Rescan folder for existing recordings",
+                    description = "Import audio files already in the selected folder",
+                    onClick = {
+                        if (!rescanInProgress) {
+                            scope.launch {
+                                rescanInProgress = true
+                                try {
+                                    Log.i("FolderScan", "manualRescan: start folderUri=$folderUri")
+                                    val indexed = app.indexSelectedFolder()
+                                    Log.i("FolderScan", "manualRescan: done imported=$indexed")
+                                    showMessage(
+                                        if (indexed > 0) "Rescanned folder - imported $indexed existing recordings"
+                                        else "Rescanned folder - no new recordings found"
+                                    )
+                                } finally {
+                                    rescanInProgress = false
+                                }
+                            }
+                        }
+                    }
+                )
+            )
             if (folderUri.isNotBlank()) {
                 add(
                     SettingTile.ActionTile(
@@ -947,9 +982,9 @@ fun StorageSettingsSection(
                                 app.prefs.setRecordingsVolume(StorageVolumes.ID_DEFAULT)
                                 app.recordingsFolderUri = ""
                                 app.storageVolumeId = StorageVolumes.ID_DEFAULT
-                                Log.i("FolderScan", "saveLocationPicked: volume=${volume.id} uriCleared; triggering scan")
-                            val indexed = app.indexSelectedFolder()
-                            Log.i("FolderScan", "saveLocationPicked: scan completed imported=$indexed")
+                                Log.i("FolderScan", "saveLocationPicked: volume=${StorageVolumes.ID_DEFAULT} uriCleared; triggering scan")
+                                val indexed = app.indexSelectedFolder()
+                                Log.i("FolderScan", "saveLocationPicked: scan completed imported=$indexed")
                                 val suffix = if (indexed > 0) " • imported $indexed existing recordings" else ""
                                 showMessage("Using default Recorder folder$suffix")
                             }

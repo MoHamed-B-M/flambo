@@ -1,6 +1,12 @@
+![Flambo in action](https://raw.githubusercontent.com/MoHamed-B-M/flambo/2.0/screenshots/flambo.gif)
+
 # Flambo 2.1.1
 
-Flambo 2.1.1 makes update progress easier to follow and simplifies the main Settings screen.
+Flambo 2.1.1 makes update progress easier to follow, simplifies the main Settings screen, and imports existing recordings from your chosen folder.
+
+## New Features
+* **Existing folder recordings:** Choosing a default folder now finds and imports supported audio files already stored there, including files from other apps.
+* **Folder rescan:** Storage settings include a one-tap rescan action and automatically check the selected folder when opened.
 
 ## Design & Experience
 * **Update check progress:** "Check for updates now" shows a wavy progress bar and "Checking for updates..." while the check runs.
@@ -9,6 +15,8 @@ Flambo 2.1.1 makes update progress easier to follow and simplifies the main Sett
 
 ## Reliability & Fixes
 * **Repeat update checks:** Tapping "Check for updates now" while a check is already running no longer starts duplicate checks.
+* **Audio file access:** Flambo requests audio file permission when needed and offers a one-tap grant option in Storage settings.
+* **Stable library entries:** Re-scanning a folder keeps existing recording details instead of replacing them.
 
 ## Notes
 * Requires Android 7.0 (API 24) or newer.

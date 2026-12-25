@@ -1,8 +1,15 @@
 package com.pranshulgg.recordmaster.core.data
 
+import android.content.ContentUris
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.Log
+import android.webkit.MimeTypeMap
+import androidx.annotation.RequiresApi
 import androidx.documentfile.provider.DocumentFile
 import com.pranshulgg.recordmaster.core.metadata.MetadataHelper
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +31,7 @@ class RecordingRepository(
     private val dirProvider: () -> File,
     private val garbageDirProvider: () -> File,
     private val appContext: Context,
-    /** SAF tree URI of the user's selected folder, when it cannot be resolved to a plain File. */
+    /** SAF tree URI of the user's selected folder (used for shared storage on Android 11+). */
     private val safFolderUriProvider: (() -> String)? = null
 ) {
     fun observeRecordings(): Flow<List<Recording>> = dao.observeAll()
@@ -384,29 +391,70 @@ class RecordingRepository(
         runCatching {
             val root = recordingsDir()
             val garbage = garbageDir()
-            val known = (dao.getAllPaths() + dao.getAllEnhancedPaths()).toMutableSet()
+            val known = knownPaths()
+            val treeUri = runCatching { safFolderUriProvider?.invoke() }.getOrNull().orEmpty()
+            val canScanFilesystem = StorageAccess.canScanFilesystem(appContext, root)
+            val hasAudioPermission = StorageAccess.hasAudioReadPermission(appContext)
+            Log.i(TAG, "syncExternalFiles start root=${root.absolutePath} exists=${root.exists()} isDir=${root.isDirectory} canRead=${root.canRead()} filesystemScan=$canScanFilesystem audioPermission=$hasAudioPermission garbage=${garbage.absolutePath} safTreeUri=${if (treeUri.isBlank()) "<none>" else treeUri} knownRows=${known.size}")
             var added = 0
 
-            val candidates = mutableListOf<Pair<File, Boolean>>()
-            collectAudioFiles(root, trashed = false, out = candidates)
-            collectAudioFiles(garbage, trashed = true, out = candidates)
+            // A selected SAF tree is the authoritative view of the folder on
+            // Android 11+; scanning the same files by File path as well would
+            // create duplicate rows with different identifiers.
+            if (treeUri.isBlank()) {
+                val candidates = mutableListOf<Pair<File, Boolean>>()
+                if (canScanFilesystem) {
+                    collectAudioFiles(root, trashed = false, out = candidates)
+                }
+                collectAudioFiles(garbage, trashed = true, out = candidates)
+                Log.i(TAG, "syncExternalFiles filesystem candidates=${candidates.size} root=${root.absolutePath} filesystemScan=$canScanFilesystem")
 
-            for ((file, trashed) in candidates) {
-                if (file.extension.lowercase() !in AUDIO_EXTENSIONS) continue
-                if (file.name.startsWith(TEMP_PREFIX)) continue
-                if (file.nameWithoutExtension.endsWith(ENHANCED_SUFFIX)) continue
-                val path = file.absolutePath
-                if (!known.add(path)) continue
-                if (insertForeignFile(file, path, trashed)) added++
+                for ((file, trashed) in candidates) {
+                    val ext = file.extension.lowercase()
+                    val mime = guessMimeType(file.name)
+                    val filePath = stablePath(file.absolutePath)
+                    val reason = when {
+                        !isSupportedAudio(file.name, mime) -> "skip:unsupported-extension"
+                        file.name.startsWith(TEMP_PREFIX) -> "skip:temp-prefix"
+                        file.nameWithoutExtension.endsWith(ENHANCED_SUFFIX) -> "skip:enhanced-copy"
+                        !known.add(filePath) -> "skip:already-known"
+                        else -> null
+                    }
+                    if (reason != null) {
+                        Log.d(TAG, "file name=${file.name} ext=$ext mime=$mime size=${file.length()} trashed=$trashed path=$filePath -> $reason")
+                        continue
+                    }
+                    val imported = runCatching { insertForeignFile(file, filePath, trashed) }
+                        .onFailure { Log.w(TAG, "file import failed name=${file.name} path=$filePath", it) }
+                        .getOrDefault(false)
+                    Log.i(TAG, "file name=${file.name} ext=$ext mime=$mime size=${file.length()} trashed=$trashed path=$filePath -> ${if (imported) "imported" else "insert-failed-or-duplicate"}")
+                    if (imported) added++
+                }
+
+                // On Android 11+ shared storage cannot be listed with File;
+                // MediaStore (with READ_MEDIA_AUDIO) covers the default folder.
+                if (!canScanFilesystem && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    if (hasAudioPermission) {
+                        val mediaAdded = scanMediaStoreUnder(root, known)
+                        Log.i(TAG, "syncExternalFiles MediaStore scan added=$mediaAdded root=${root.absolutePath}")
+                        added += mediaAdded
+                    } else {
+                        Log.w(TAG, "syncExternalFiles shared storage skipped: missing ${StorageAccess.audioReadPermission()}")
+                    }
+                }
+            } else {
+                Log.i(TAG, "syncExternalFiles filesystem scan skipped: SAF tree selected uri=$treeUri")
             }
 
-            // A picked SAF folder is not always resolvable to a plain File path
-            // (SD cards and some providers only expose a document tree). Index
-            // its existing audio files through DocumentFile so re-selecting that
-            // folder brings the previously recorded takes back into the library.
-            val treeUri = runCatching { safFolderUriProvider?.invoke() }.getOrNull().orEmpty()
+            // Index the picked SAF tree through DocumentFile; required for SD
+            // cards and shared folders on Android 11+, and keeps content URIs
+            // playable without direct filesystem access.
             if (treeUri.isNotBlank()) {
-                added += syncSafTreeInternal(treeUri, known)
+                val safAdded = syncSafTreeInternal(treeUri, known)
+                Log.i(TAG, "syncExternalFiles SAF scan added=$safAdded uri=$treeUri")
+                added += safAdded
+            } else {
+                Log.i(TAG, "syncExternalFiles SAF scan skipped (no SAF tree URI)")
             }
 
             for (rec in dao.getAll()) {
@@ -457,8 +505,9 @@ class RecordingRepository(
             }
 
             storageTick.value++
+            Log.i(TAG, "syncExternalFiles done added=$added totalKnownAfter=${(dao.getAllPaths()+dao.getAllEnhancedPaths()).toSet().size}")
             added
-        }.getOrDefault(0)
+        }.onFailure { Log.e(TAG, "syncExternalFiles failed", it) }.getOrDefault(0)
     }
 
     /**
@@ -469,7 +518,7 @@ class RecordingRepository(
     suspend fun syncSafTreeUri(treeUriString: String): Int = withContext(Dispatchers.IO) {
         runCatching {
             if (treeUriString.isBlank()) return@runCatching 0
-            val known = (dao.getAllPaths() + dao.getAllEnhancedPaths()).toMutableSet()
+            val known = knownPaths()
             val added = syncSafTreeInternal(treeUriString, known)
             if (added > 0) storageTick.value++
             added
@@ -477,63 +526,189 @@ class RecordingRepository(
     }
 
     private suspend fun syncSafTreeInternal(treeUriString: String, known: MutableSet<String>): Int {
-        val tree = DocumentFile.fromTreeUri(appContext, Uri.parse(treeUriString)) ?: return 0
-        var added = 0
-
-        fun shouldSkip(name: String): Boolean {
-            val ext = name.substringAfterLast('.', "").lowercase()
-            if (ext !in AUDIO_EXTENSIONS) return true
-            if (name.startsWith(TEMP_PREFIX)) return true
-            val base = name.substringBeforeLast('.', name)
-            return base.endsWith(ENHANCED_SUFFIX)
+        val treeUri = Uri.parse(treeUriString)
+        val tree = DocumentFile.fromTreeUri(appContext, treeUri)
+        val canRead = runCatching {
+            appContext.contentResolver.persistedUriPermissions.any { it.uri == treeUri && it.isReadPermission }
+        }.getOrDefault(false)
+        val canWrite = runCatching {
+            appContext.contentResolver.persistedUriPermissions.any { it.uri == treeUri && it.isWritePermission }
+        }.getOrDefault(false)
+        Log.i(TAG, "SAF scan start uri=$treeUriString treeExists=${tree?.exists() == true} treeName=${tree?.name} persistedRead=$canRead persistedWrite=$canWrite")
+        if (tree == null) {
+            Log.w(TAG, "SAF scan: DocumentFile.fromTreeUri returned null for $treeUriString")
+            return 0
         }
+        var added = 0
+        var seen = 0
 
         suspend fun walk(doc: DocumentFile, trashed: Boolean) {
             if (doc.isDirectory) {
                 val name = doc.name.orEmpty()
-                if (!trashed && (name == GARBAGE_DIR_NAME || name.startsWith("."))) return
-                val children = runCatching { doc.listFiles() }.getOrDefault(emptyArray())
+                if (!trashed && (name == GARBAGE_DIR_NAME || name.startsWith("."))) {
+                    Log.d(TAG, "SAF skip dir name=$name uri=${doc.uri}")
+                    return
+                }
+                val children = runCatching { doc.listFiles() }
+                    .onFailure { Log.w(TAG, "SAF listFiles failed dir=${doc.name} uri=${doc.uri}", it) }
+                    .getOrDefault(emptyArray())
+                Log.d(TAG, "SAF enter dir name=$name children=${children.size} uri=${doc.uri}")
                 for (child in children) {
                     val childTrashed = trashed || (child.isDirectory && child.name == GARBAGE_DIR_NAME)
                     walk(child, childTrashed)
                 }
                 return
             }
-            if (!doc.isFile) return
-            val name = doc.name ?: return
-            if (shouldSkip(name)) return
+            if (!doc.isFile) {
+                Log.d(TAG, "SAF skip non-file name=${doc.name} uri=${doc.uri}")
+                return
+            }
+            val name = doc.name ?: "(unnamed)"
+            val ext = name.substringAfterLast('.', "").lowercase()
+            val mime = (doc.type ?: guessMimeType(name)).ifBlank { guessMimeType(name) }
+            val size = runCatching { doc.length() }.getOrDefault(-1L)
             val path = doc.uri.toString()
-            if (!known.add(path)) return
-            if (insertForeignDocument(doc, path, trashed)) added++
+            seen++
+            val reason = when {
+                !isSupportedAudio(name, mime) -> "skip:unsupported-extension"
+                name.startsWith(TEMP_PREFIX) -> "skip:temp-prefix"
+                name.substringBeforeLast('.', name).endsWith(ENHANCED_SUFFIX) -> "skip:enhanced-copy"
+                !known.add(path) -> "skip:already-known"
+                else -> null
+            }
+            if (reason != null) {
+                Log.d(TAG, "SAF file name=$name ext=$ext mime=$mime size=$size trashed=$trashed uri=$path -> $reason")
+                return
+            }
+            val imported = runCatching { insertForeignDocument(doc, path, trashed) }
+                .onFailure { Log.w(TAG, "SAF import failed name=$name uri=$path", it) }
+                .getOrDefault(false)
+            Log.i(TAG, "SAF file name=$name ext=$ext mime=$mime size=$size trashed=$trashed uri=$path -> ${if (imported) "imported" else "insert-failed-or-duplicate"}")
+            if (imported) added++
         }
 
-        val roots = runCatching { tree.listFiles() }.getOrDefault(emptyArray())
+        val roots = runCatching { tree.listFiles() }
+            .onFailure { Log.w(TAG, "SAF root listFiles failed uri=$treeUriString", it) }
+            .getOrDefault(emptyArray())
+        Log.i(TAG, "SAF root children=${roots.size} uri=$treeUriString")
         for (child in roots) {
             val trashed = child.isDirectory && child.name == GARBAGE_DIR_NAME
             walk(child, trashed)
         }
+        Log.i(TAG, "SAF scan done uri=$treeUriString seenFiles=$seen added=$added")
         return added
     }
 
     private suspend fun insertForeignDocument(doc: DocumentFile, path: String, trashed: Boolean): Boolean {
         val name = doc.name ?: "Recording"
-        val modified = doc.lastModified().takeIf { it > 0 } ?: System.currentTimeMillis()
-        val durationMs = readDuration(path)
+        val modified = runCatching { doc.lastModified() }.getOrDefault(0L).takeIf { it > 0 } ?: System.currentTimeMillis()
+        val size = runCatching { doc.length() }.getOrDefault(0L).takeIf { it > 0 } ?: 0L
+        val durationMs = readDurationWithFallback(name, path, size, modified)
+        val title = name.substringBeforeLast('.', name).ifBlank { "Recording" }
+        val row = Recording(
+            title = title,
+            filePath = path,
+            durationMs = durationMs,
+            createdAt = modified,
+            isTrashed = trashed,
+            trashedAt = if (trashed) modified else null,
+            quality = "HIGH",
+            fileSize = size,
+            duration = durationMs
+        )
         return runCatching {
-            dao.insert(
-                Recording(
-                    title = name.substringBeforeLast('.', name).ifBlank { "Recording" },
-                    filePath = path,
-                    durationMs = durationMs,
-                    createdAt = modified,
-                    isTrashed = trashed,
-                    trashedAt = if (trashed) modified else null,
-                    quality = "HIGH",
-                    fileSize = doc.length().takeIf { it > 0 } ?: 0L,
-                    duration = durationMs
-                )
+            dao.insertIfAbsent(row) > 0L
+        }.onFailure { Log.w(TAG, "insertForeignDocument failed name=$name path=$path mime=${doc.type}", it) }.getOrDefault(false)
+    }
+
+    /**
+     * MediaStore fallback for shared folders on Android 11+ where plain File
+     * listing is blocked. Returns playable content URIs, never File paths.
+     */
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private suspend fun scanMediaStoreUnder(root: File, known: MutableSet<String>): Int {
+        val externalRoot = runCatching { Environment.getExternalStorageDirectory().absolutePath }
+            .getOrDefault("")
+        val rel = root.absolutePath.removePrefix(externalRoot)
+            .trimStart(File.separatorChar, '/')
+            .replace(File.separatorChar, '/')
+        val relPrefix = if (rel.isBlank()) "" else "$rel/"
+        val projection = arrayOf(
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.DISPLAY_NAME,
+            MediaStore.Audio.Media.MIME_TYPE,
+            MediaStore.Audio.Media.SIZE,
+            MediaStore.Audio.Media.DATE_MODIFIED,
+        )
+        val selection = if (relPrefix.isBlank()) null else "${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?"
+        val selectionArgs = if (relPrefix.isBlank()) null else arrayOf("$relPrefix%")
+        val cursor = runCatching {
+            appContext.contentResolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                selection,
+                selectionArgs,
+                null,
             )
-        }.isSuccess
+        }.onFailure { Log.w(TAG, "MediaStore query failed root=${root.absolutePath}", it) }
+            .getOrNull() ?: return 0
+
+        var added = 0
+        cursor.use { rows ->
+            val idCol = rows.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+            val nameCol = rows.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
+            val mimeCol = rows.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE)
+            val sizeCol = rows.getColumnIndex(MediaStore.Audio.Media.SIZE)
+            val dateCol = rows.getColumnIndex(MediaStore.Audio.Media.DATE_MODIFIED)
+            while (rows.moveToNext()) {
+                val name = if (nameCol >= 0) rows.getString(nameCol).orEmpty() else ""
+                val ext = name.substringAfterLast('.', "").lowercase()
+                val mime = if (mimeCol >= 0) rows.getString(mimeCol) else null
+                val size = if (sizeCol >= 0) rows.getLong(sizeCol) else 0L
+                val modifiedSec = if (dateCol >= 0) rows.getLong(dateCol) else 0L
+                val uri = ContentUris.withAppendedId(
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    rows.getLong(idCol),
+                )
+                val path = uri.toString()
+                val reason = when {
+                    name.isBlank() -> "skip:no-name"
+                    !isSupportedAudio(name, mime) -> "skip:unsupported-extension"
+                    name.startsWith(TEMP_PREFIX) -> "skip:temp-prefix"
+                    name.substringBeforeLast('.', name).endsWith(ENHANCED_SUFFIX) -> "skip:enhanced-copy"
+                    !known.add(path) -> "skip:already-known"
+                    else -> null
+                }
+                if (reason != null) {
+                    Log.d(TAG, "MediaStore file name=$name ext=$ext mime=$mime size=$size uri=$path -> $reason")
+                    continue
+                }
+                val imported = runCatching {
+                    val createdAt = modifiedSec.takeIf { it > 0 }?.let { it * 1000L }
+                        ?: System.currentTimeMillis()
+                    val durationMs = readDurationWithFallback(
+                        name, path, size.coerceAtLeast(0L), createdAt
+                    )
+                    val title = name.substringBeforeLast('.', name).ifBlank { "Recording" }
+                    dao.insertIfAbsent(
+                        Recording(
+                            title = title,
+                            filePath = path,
+                            durationMs = durationMs,
+                            createdAt = createdAt,
+                            isTrashed = false,
+                            quality = "HIGH",
+                            fileSize = size.coerceAtLeast(0L),
+                            duration = durationMs,
+                        )
+                    ) > 0L
+                }.onFailure { Log.w(TAG, "MediaStore import failed name=$name uri=$path", it) }
+                    .getOrDefault(false)
+                Log.i(TAG, "MediaStore file name=$name ext=$ext mime=$mime size=$size uri=$path -> ${if (imported) "imported" else "insert-failed-or-duplicate"}")
+                if (imported) added++
+            }
+        }
+        return added
     }
 
     private fun collectAudioFiles(dir: File, trashed: Boolean, out: MutableList<Pair<File, Boolean>>) {
@@ -550,9 +725,10 @@ class RecordingRepository(
 
     private suspend fun insertForeignFile(file: File, path: String, trashed: Boolean): Boolean {
         val modified = file.lastModified().takeIf { it > 0 } ?: System.currentTimeMillis()
-        val durationMs = readDuration(path)
+        val size = file.length().takeIf { it > 0 } ?: 0L
+        val durationMs = readDurationWithFallback(file.name, path, size, modified)
         return runCatching {
-            dao.insert(
+            dao.insertIfAbsent(
                 Recording(
                     title = file.nameWithoutExtension.ifBlank { "Recording" },
                     filePath = path,
@@ -561,11 +737,64 @@ class RecordingRepository(
                     isTrashed = trashed,
                     trashedAt = if (trashed) modified else null,
                     quality = "HIGH",
-                    fileSize = file.length().takeIf { it > 0 } ?: 0L,
+                    fileSize = size,
                     duration = durationMs
                 )
+            ) > 0L
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Stable identifier for a filesystem path: canonical path when the file
+     * can be resolved, otherwise the absolute path. Content URIs are already
+     * stable and are kept verbatim.
+     */
+    private fun stablePath(path: String): String =
+        if (path.isBlank() || AudioFileStore.isContentUri(path)) {
+            path
+        } else {
+            runCatching { File(path).canonicalPath }.getOrDefault(File(path).absolutePath)
+        }
+
+    /** All indexed identifiers normalized for canonical-path / content-URI dedup. */
+    private suspend fun knownPaths(): MutableSet<String> =
+        (dao.getAllPaths() + dao.getAllEnhancedPaths())
+            .mapTo(mutableSetOf()) { stablePath(it) }
+
+    /**
+     * Reads duration when MediaMetadataRetriever can decode the file; when it
+     * cannot, the file is still imported using DocumentFile/File metadata
+     * (name without extension, size, lastModified) instead of being skipped.
+     */
+    private fun readDurationWithFallback(
+        name: String,
+        path: String,
+        size: Long,
+        modified: Long
+    ): Long {
+        val durationMs = readDuration(path)
+        if (durationMs <= 0L) {
+            Log.i(
+                TAG,
+                "metadata fallback name=$name size=$size lastModified=$modified " +
+                    "title=${name.substringBeforeLast('.', name)} (duration unavailable)"
             )
-        }.isSuccess
+        }
+        return durationMs
+    }
+
+    /**
+     * Accepts any supported audio file regardless of Flambo naming convention
+     * or DB history. DocumentFile/MediaStore may report a generic MIME type for
+     * valid `.m4a` files, so MIME is considered in addition to the extension.
+     */
+    private fun isSupportedAudio(name: String, mime: String? = null): Boolean {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        val normalizedMime = mime?.trim()?.lowercase().orEmpty()
+        return ext in AUDIO_EXTENSIONS ||
+            normalizedMime.startsWith("audio/") ||
+            normalizedMime == "application/ogg" ||
+            (ext == "m4a" && normalizedMime == "video/mp4")
     }
 
     private fun readDuration(path: String): Long {
@@ -578,10 +807,28 @@ class RecordingRepository(
             }
             retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                 ?.toLongOrNull() ?: 0L
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w(TAG, "readDuration failed path=$path", e)
             0L
         } finally {
             runCatching { retriever.release() }
+        }
+    }
+
+    private fun guessMimeType(name: String): String {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        val fromMap = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext).orEmpty()
+        if (fromMap.isNotBlank()) return fromMap
+        return when (ext) {
+            "m4a" -> "audio/mp4"
+            "aac" -> "audio/aac"
+            "mp3" -> "audio/mpeg"
+            "wav" -> "audio/wav"
+            "ogg", "opus" -> "audio/ogg"
+            "flac" -> "audio/flac"
+            "amr" -> "audio/amr"
+            "3gp" -> "audio/3gpp"
+            else -> ""
         }
     }
 
@@ -653,6 +900,7 @@ class RecordingRepository(
     }
 
     companion object {
+        private const val TAG = "FolderScan"
         const val GARBAGE_DIR_NAME = "garbage"
         const val TEMP_CHUNKS_DIR_NAME = ".tmp_chunks"
         const val TEMP_PREFIX = "REC_"

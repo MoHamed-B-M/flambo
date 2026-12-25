@@ -9,6 +9,7 @@ import com.pranshulgg.recordmaster.core.data.FontPreferences
 import com.pranshulgg.recordmaster.core.data.PreferencesManager
 import com.pranshulgg.recordmaster.core.data.RecordingRepository
 import com.pranshulgg.recordmaster.core.data.RemoteConfigManager
+import com.pranshulgg.recordmaster.core.data.StorageAccess
 import com.pranshulgg.recordmaster.core.data.StorageVolumes
 import com.pranshulgg.recordmaster.core.data.StorageWatcher
 import com.pranshulgg.recordmaster.core.playback.PlaybackController
@@ -26,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import android.util.Log
 import java.io.File
 
 /**
@@ -53,14 +55,11 @@ class RecordMasterApp : Application() {
             dirProvider = { recordingsDir() },
             garbageDirProvider = { garbageDir() },
             appContext = this,
-            // Only use document-tree indexing when the picked folder has no
-            // plain File path; otherwise the File-based scan already covers it
-            // and indexing the same file twice would create duplicate rows.
-            safFolderUriProvider = {
-                if (recordingsFolderUri.isNotBlank() &&
-                    StorageVolumes.resolveTreeUriToDir(this, recordingsFolderUri) == null
-                ) recordingsFolderUri else ""
-            }
+            // SAF trees must be indexed via DocumentFile on Android 11+ even
+            // when they resolve to a plain path: scoped storage blocks File
+            // listing of shared folders, and using one identifier per file
+            // avoids duplicate File/URI rows.
+            safFolderUriProvider = { recordingsFolderUri }
         )
     }
 
@@ -122,13 +121,20 @@ class RecordMasterApp : Application() {
             .getOrDefault("")
         recordingPrefix = runCatching { prefs.recordingPrefix() }
             .getOrDefault(PreferencesManager.DEFAULT_PREFIX)
+        val resolved = runCatching { recordingsDir().absolutePath }.getOrDefault("?")
+        Log.i("FolderScan", "warmUpStorage: volumeId=$storageVolumeId folderUri=${if (recordingsFolderUri.isBlank()) "<none>" else recordingsFolderUri} resolvedDir=$resolved isTreeUri=${recordingsFolderUri.startsWith("content://")} audioPermission=${StorageAccess.hasAudioReadPermission(this)} filesystemScan=${StorageAccess.canScanFilesystem(this, recordingsDir())}")
 
-        runCatching { repository.syncExternalFiles() }
+        val added = runCatching { repository.syncExternalFiles() }
+            .onFailure { Log.e("FolderScan", "warmUpStorage: syncExternalFiles failed", it) }
+            .getOrDefault(0)
+        Log.i("FolderScan", "warmUpStorage: initial scan added=$added")
         runCatching { armStorageWatcher() }
+            .onFailure { Log.e("FolderScan", "warmUpStorage: armStorageWatcher failed", it) }
     }
 
     /** Re-scan storage (returning from a file manager, volume change, …). */
     fun syncStorage() {
+        Log.i("FolderScan", "syncStorage: queued rescan dir=${runCatching { recordingsDir().absolutePath }.getOrDefault("?")} folderUri=${if (recordingsFolderUri.isBlank()) "<none>" else recordingsFolderUri}")
         appScope.launch { indexSelectedFolder() }
     }
 
@@ -138,16 +144,27 @@ class RecordMasterApp : Application() {
      * re-arm the watcher for that folder.
      */
     suspend fun indexSelectedFolder(): Int {
-        val indexed = runCatching { repository.syncExternalFiles() }.getOrDefault(0)
+        Log.i("FolderScan", "indexSelectedFolder: start volumeId=$storageVolumeId folderUri=${if (recordingsFolderUri.isBlank()) "<none>" else recordingsFolderUri} resolvedDir=${runCatching { recordingsDir().absolutePath }.getOrDefault("?")}")
+        val indexed = runCatching { repository.syncExternalFiles() }
+            .onFailure { Log.e("FolderScan", "indexSelectedFolder: syncExternalFiles failed", it) }
+            .getOrDefault(0)
+        Log.i("FolderScan", "indexSelectedFolder: syncExternalFiles added=$indexed")
         runCatching { armStorageWatcher() }
+            .onFailure { Log.e("FolderScan", "indexSelectedFolder: armStorageWatcher failed", it) }
         return indexed
     }
 
     @Synchronized
     private fun armStorageWatcher() {
         storageWatcher?.stop()
-        storageWatcher = StorageWatcher(recordingsDir(), appScope) {
-            appScope.launch { runCatching { repository.syncExternalFiles() } }
+        val dir = recordingsDir()
+        Log.i("FolderScan", "armStorageWatcher: dir=${dir.absolutePath} exists=${dir.exists()} isDir=${dir.isDirectory} canRead=${dir.canRead()}")
+        storageWatcher = StorageWatcher(dir, appScope) {
+            Log.i("FolderScan", "StorageWatcher change detected dir=${dir.absolutePath}; triggering syncExternalFiles")
+            appScope.launch {
+                runCatching { repository.syncExternalFiles() }
+                    .onFailure { Log.e("FolderScan", "StorageWatcher-triggered sync failed", it) }
+            }
         }.also { it.start() }
     }
 

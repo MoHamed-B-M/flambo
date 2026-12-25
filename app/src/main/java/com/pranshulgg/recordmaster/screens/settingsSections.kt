@@ -52,6 +52,7 @@ import com.pranshulgg.recordmaster.utils.formatBytes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import android.util.Log
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -841,24 +842,32 @@ fun StorageSettingsSection(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
         if (uri != null) {
-            try {
-                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                context.contentResolver.takePersistableUriPermission(uri, flags)
-            } catch (_: Exception) {
-            }
             val uriString = uri.toString()
+            val isTreeUri = uriString.startsWith("content://")
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            val permissionGranted = runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, flags)
+            }.onSuccess {
+                Log.i("FolderScan", "folderPicker: persistable URI permission taken uri=$uriString readWrite=true")
+            }.onFailure {
+                Log.w("FolderScan", "folderPicker: failed to take persistable URI permission uri=$uriString", it)
+            }.isSuccess
             val resolved = StorageVolumes.resolveTreeUriToDir(context, uriString)
+            Log.i("FolderScan", "folderPicker: selected uri=$uriString isTreeUri=$isTreeUri resolvedPath=${resolved?.absolutePath ?: "<unresolved>"} permissionGranted=$permissionGranted; triggering scan")
             scope.launch {
                 app.prefs.setRecordingsFolderUri(uriString)
                 app.recordingsFolderUri = uriString
                 // Await the scan so takes already in this folder are in the
                 // database before the user returns to the recordings list.
                 val indexed = app.indexSelectedFolder()
-                val suffix = if (indexed > 0) " — imported $indexed existing recordings" else ""
+                Log.i("FolderScan", "folderPicker: scan completed uri=$uriString imported=$indexed")
+                val suffix = if (indexed > 0) " - imported $indexed existing recordings" else ""
                 val location = resolved?.absolutePath ?: StorageVolumes.folderDisplayName(context, uriString)
                 showMessage("Save folder: $location$suffix")
             }
+        } else {
+            Log.i("FolderScan", "folderPicker: no folder selected (uri=null)")
         }
     }
 
@@ -886,7 +895,9 @@ fun StorageSettingsSection(
                             app.prefs.setRecordingsVolume(volume.id)
                             app.recordingsFolderUri = ""
                             app.storageVolumeId = volume.id
+                            Log.i("FolderScan", "saveLocationPicked: volume=${volume.id} uriCleared; triggering scan")
                             val indexed = app.indexSelectedFolder()
+                            Log.i("FolderScan", "saveLocationPicked: scan completed imported=$indexed")
                             val suffix = if (indexed > 0) " • imported $indexed existing recordings" else ""
                             showMessage("Save location: ${volume.label}$suffix")
                         }
@@ -913,7 +924,9 @@ fun StorageSettingsSection(
                                 app.prefs.setRecordingsVolume(StorageVolumes.ID_DEFAULT)
                                 app.recordingsFolderUri = ""
                                 app.storageVolumeId = StorageVolumes.ID_DEFAULT
-                                val indexed = app.indexSelectedFolder()
+                                Log.i("FolderScan", "saveLocationPicked: volume=${volume.id} uriCleared; triggering scan")
+                            val indexed = app.indexSelectedFolder()
+                            Log.i("FolderScan", "saveLocationPicked: scan completed imported=$indexed")
                                 val suffix = if (indexed > 0) " • imported $indexed existing recordings" else ""
                                 showMessage("Using default Recorder folder$suffix")
                             }

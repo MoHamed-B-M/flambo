@@ -39,6 +39,7 @@ import com.pranshulgg.recordmaster.core.data.StorageVolumes
 import com.pranshulgg.recordmaster.ui.components.onboarding.ExpressiveOnboardingSwitch
 import com.pranshulgg.recordmaster.ui.components.onboarding.OnboardingPalette
 import kotlinx.coroutines.launch
+import android.util.Log
 
 /**
  * Step 4 of the redesigned flow: notification and storage access are granted
@@ -78,18 +79,25 @@ fun PermissionsScreen(
         contract = ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
         if (uri != null) {
-            try {
-                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                context.contentResolver.takePersistableUriPermission(uri, flags)
-            } catch (_: Exception) {
-            }
             val uriString = uri.toString()
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            val permissionGranted = runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, flags)
+            }.onSuccess {
+                Log.i("FolderScan", "onboardingFolderPicker: persistable URI permission taken uri=$uriString readWrite=true")
+            }.onFailure {
+                Log.w("FolderScan", "onboardingFolderPicker: failed to take persistable URI permission uri=$uriString", it)
+            }.isSuccess
+            Log.i("FolderScan", "onboardingFolderPicker: selected uri=$uriString isTreeUri=${uriString.startsWith("content://")} permissionGranted=$permissionGranted; triggering scan")
             scope.launch {
                 app.prefs.setRecordingsFolderUri(uriString)
                 app.recordingsFolderUri = uriString
-                app.indexSelectedFolder()
+                val indexed = app.indexSelectedFolder()
+                Log.i("FolderScan", "onboardingFolderPicker: scan completed uri=$uriString imported=$indexed")
             }
+        } else {
+            Log.i("FolderScan", "onboardingFolderPicker: no folder selected (uri=null)")
         }
     }
 

@@ -1,7 +1,6 @@
 package com.pranshulgg.recordmaster.screens.onboarding
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -35,10 +34,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.pranshulgg.recordmaster.RecordMasterApp
+import com.pranshulgg.recordmaster.core.data.SafFolderHelper
+import com.pranshulgg.recordmaster.core.data.StorageAccess
 import com.pranshulgg.recordmaster.core.data.StorageVolumes
 import com.pranshulgg.recordmaster.ui.components.onboarding.ExpressiveOnboardingSwitch
 import com.pranshulgg.recordmaster.ui.components.onboarding.OnboardingPalette
 import kotlinx.coroutines.launch
+import android.util.Log
 
 /**
  * Step 4 of the redesigned flow: notification and storage access are granted
@@ -62,7 +64,10 @@ fun PermissionsScreen(
             true
         }
 
+    fun hasAudioPermission(): Boolean = StorageAccess.hasAudioReadPermission(context)
+
     var notificationsGranted by remember { mutableStateOf(hasNotificationPermission()) }
+    var audioGranted by remember { mutableStateOf(hasAudioPermission()) }
     var autoUpdateCheck by remember { mutableStateOf(false) }
     val folderUri by app.prefs.recordingsFolderUriFlow.collectAsState(initial = "")
 
@@ -74,22 +79,32 @@ fun PermissionsScreen(
         contract = ActivityResultContracts.RequestPermission(),
     ) { notificationsGranted = hasNotificationPermission() }
 
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        audioGranted = hasAudioPermission()
+        Log.i("FolderScan", "onboardingAudioPermission: permission=${StorageAccess.audioReadPermission()} granted=$granted")
+        scope.launch { app.indexSelectedFolder() }
+    }
+
     val folderLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
         if (uri != null) {
-            try {
-                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                context.contentResolver.takePersistableUriPermission(uri, flags)
-            } catch (_: Exception) {
-            }
             val uriString = uri.toString()
+            val permissionGranted = SafFolderHelper.takePersistablePermission(context, uri)
+            Log.i("FolderScan", "onboardingFolderPicker: selected uri=$uriString isTreeUri=${uriString.startsWith("content://")} permissionGranted=$permissionGranted; triggering scan")
             scope.launch {
                 app.prefs.setRecordingsFolderUri(uriString)
                 app.recordingsFolderUri = uriString
-                app.indexSelectedFolder()
+                val indexed = app.indexSelectedFolder()
+                Log.i("FolderScan", "onboardingFolderPicker: scan completed uri=$uriString imported=$indexed")
             }
+            if (!hasAudioPermission()) {
+                audioPermissionLauncher.launch(StorageAccess.audioReadPermission())
+            }
+        } else {
+            Log.i("FolderScan", "onboardingFolderPicker: no folder selected (uri=null)")
         }
     }
 
@@ -150,6 +165,23 @@ fun PermissionsScreen(
                     subtitle = "Choose a folder so existing recordings can be imported.",
                     checked = folderUri.isNotBlank(),
                     onToggle = { folderLauncher.launch(null) },
+                )
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 18.dp),
+                    thickness = 1.dp,
+                    color = OnboardingPalette.Divider,
+                )
+
+                PermissionRow(
+                    title = "Audio file access",
+                    subtitle = "Find and play existing audio files in shared storage.",
+                    checked = audioGranted,
+                    onToggle = {
+                        if (!hasAudioPermission()) {
+                            audioPermissionLauncher.launch(StorageAccess.audioReadPermission())
+                        }
+                    },
                 )
 
                 HorizontalDivider(

@@ -48,6 +48,14 @@ interface RecordingDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(recording: Recording): Long
 
+    /**
+     * Inserts only when the unique `filePath` is not already indexed. Used by
+     * the folder scanner so rescanning never replaces an existing row (and its
+     * ID, bookmarks, tags, transcript, favorites) while still adding new files.
+     */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfAbsent(recording: Recording): Long
+
     @Update
     suspend fun update(recording: Recording)
 

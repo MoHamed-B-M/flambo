@@ -32,6 +32,8 @@ import com.pranshulgg.recordmaster.core.data.RemoteAnnouncement
 import com.pranshulgg.recordmaster.core.data.RemoteApplyResult
 import com.pranshulgg.recordmaster.core.data.RemoteConfigJson
 import com.pranshulgg.recordmaster.core.data.RemoteConfigSource
+import com.pranshulgg.recordmaster.core.data.SafFolderHelper
+import com.pranshulgg.recordmaster.core.data.StorageAccess
 import com.pranshulgg.recordmaster.core.data.StorageVolumes
 import com.pranshulgg.recordmaster.core.domain.AutoSaveInterval
 import com.pranshulgg.recordmaster.core.domain.MicrophoneInput
@@ -52,6 +54,7 @@ import com.pranshulgg.recordmaster.utils.formatBytes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import android.util.Log
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -836,29 +839,58 @@ fun StorageSettingsSection(
     val volumes = remember { StorageVolumes.list(context) }
     val currentVolume by app.prefs.recordingsVolumeFlow.collectAsState(initial = StorageVolumes.ID_DEFAULT)
     val folderUri by app.prefs.recordingsFolderUriFlow.collectAsState(initial = "")
+    var audioGranted by remember { mutableStateOf(StorageAccess.hasAudioReadPermission(context)) }
+    var rescanInProgress by remember { mutableStateOf(false) }
+
+    // Rescan whenever the Storage settings screen is opened so files added
+    // externally while the app was closed are indexed immediately.
+    LaunchedEffect(Unit) {
+        scope.launch {
+            Log.i("FolderScan", "storageScreenOpen: triggering rescan folderUri=$folderUri")
+            app.indexSelectedFolder()
+        }
+    }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        audioGranted = StorageAccess.hasAudioReadPermission(context)
+        Log.i("FolderScan", "settingsAudioPermission: permission=${StorageAccess.audioReadPermission()} granted=$granted")
+        if (granted) {
+            scope.launch {
+                val indexed = app.indexSelectedFolder()
+                showMessage("Audio access granted${if (indexed > 0) " - imported $indexed existing recordings" else ""}")
+            }
+        } else {
+            scope.launch { showMessage("Audio access is needed to find existing recordings") }
+        }
+    }
 
     val folderLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
         if (uri != null) {
-            try {
-                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                context.contentResolver.takePersistableUriPermission(uri, flags)
-            } catch (_: Exception) {
-            }
             val uriString = uri.toString()
+            val isTreeUri = uriString.startsWith("content://")
+            val permissionGranted = SafFolderHelper.takePersistablePermission(context, uri)
             val resolved = StorageVolumes.resolveTreeUriToDir(context, uriString)
+            Log.i("FolderScan", "folderPicker: selected uri=$uriString isTreeUri=$isTreeUri resolvedPath=${resolved?.absolutePath ?: "<unresolved>"} permissionGranted=$permissionGranted; triggering scan")
             scope.launch {
                 app.prefs.setRecordingsFolderUri(uriString)
                 app.recordingsFolderUri = uriString
                 // Await the scan so takes already in this folder are in the
                 // database before the user returns to the recordings list.
                 val indexed = app.indexSelectedFolder()
-                val suffix = if (indexed > 0) " — imported $indexed existing recordings" else ""
+                Log.i("FolderScan", "folderPicker: scan completed uri=$uriString imported=$indexed")
+                val suffix = if (indexed > 0) " - imported $indexed existing recordings" else ""
                 val location = resolved?.absolutePath ?: StorageVolumes.folderDisplayName(context, uriString)
                 showMessage("Save folder: $location$suffix")
             }
+            if (!StorageAccess.hasAudioReadPermission(context)) {
+                audioPermissionLauncher.launch(StorageAccess.audioReadPermission())
+            }
+        } else {
+            Log.i("FolderScan", "folderPicker: no folder selected (uri=null)")
         }
     }
 
@@ -872,6 +904,16 @@ fun StorageSettingsSection(
 
     SettingSection(
         tiles = buildList {
+            if (!audioGranted) {
+                add(
+                    SettingTile.ActionTile(
+                        leading = { SettingsTileIcon(R.drawable.graphic_eq_24px) },
+                        title = "Grant audio file access",
+                        description = "Find existing recordings in shared storage",
+                        onClick = { audioPermissionLauncher.launch(StorageAccess.audioReadPermission()) }
+                    )
+                )
+            }
             add(
                 SettingTile.DialogOptionTile(
                     leading = { SettingsTileIcon(R.drawable.storage_24px) },
@@ -886,7 +928,9 @@ fun StorageSettingsSection(
                             app.prefs.setRecordingsVolume(volume.id)
                             app.recordingsFolderUri = ""
                             app.storageVolumeId = volume.id
+                            Log.i("FolderScan", "saveLocationPicked: volume=${volume.id} uriCleared; triggering scan")
                             val indexed = app.indexSelectedFolder()
+                            Log.i("FolderScan", "saveLocationPicked: scan completed imported=$indexed")
                             val suffix = if (indexed > 0) " • imported $indexed existing recordings" else ""
                             showMessage("Save location: ${volume.label}$suffix")
                         }
@@ -901,6 +945,31 @@ fun StorageSettingsSection(
                     onClick = { folderLauncher.launch(null) }
                 )
             )
+            add(
+                SettingTile.ActionTile(
+                    leading = { SettingsTileIcon(R.drawable.refresh_24px) },
+                    title = "Rescan folder for existing recordings",
+                    description = "Import audio files already in the selected folder",
+                    onClick = {
+                        if (!rescanInProgress) {
+                            scope.launch {
+                                rescanInProgress = true
+                                try {
+                                    Log.i("FolderScan", "manualRescan: start folderUri=$folderUri")
+                                    val indexed = app.indexSelectedFolder()
+                                    Log.i("FolderScan", "manualRescan: done imported=$indexed")
+                                    showMessage(
+                                        if (indexed > 0) "Rescanned folder - imported $indexed existing recordings"
+                                        else "Rescanned folder - no new recordings found"
+                                    )
+                                } finally {
+                                    rescanInProgress = false
+                                }
+                            }
+                        }
+                    }
+                )
+            )
             if (folderUri.isNotBlank()) {
                 add(
                     SettingTile.ActionTile(
@@ -913,7 +982,9 @@ fun StorageSettingsSection(
                                 app.prefs.setRecordingsVolume(StorageVolumes.ID_DEFAULT)
                                 app.recordingsFolderUri = ""
                                 app.storageVolumeId = StorageVolumes.ID_DEFAULT
+                                Log.i("FolderScan", "saveLocationPicked: volume=${StorageVolumes.ID_DEFAULT} uriCleared; triggering scan")
                                 val indexed = app.indexSelectedFolder()
+                                Log.i("FolderScan", "saveLocationPicked: scan completed imported=$indexed")
                                 val suffix = if (indexed > 0) " • imported $indexed existing recordings" else ""
                                 showMessage("Using default Recorder folder$suffix")
                             }

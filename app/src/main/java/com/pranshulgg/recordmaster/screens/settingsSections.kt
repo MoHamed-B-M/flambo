@@ -32,6 +32,8 @@ import com.pranshulgg.recordmaster.core.data.RemoteAnnouncement
 import com.pranshulgg.recordmaster.core.data.RemoteApplyResult
 import com.pranshulgg.recordmaster.core.data.RemoteConfigJson
 import com.pranshulgg.recordmaster.core.data.RemoteConfigSource
+import com.pranshulgg.recordmaster.core.data.SafFolderHelper
+import com.pranshulgg.recordmaster.core.data.StorageAccess
 import com.pranshulgg.recordmaster.core.data.StorageVolumes
 import com.pranshulgg.recordmaster.core.domain.AutoSaveInterval
 import com.pranshulgg.recordmaster.core.domain.MicrophoneInput
@@ -837,6 +839,22 @@ fun StorageSettingsSection(
     val volumes = remember { StorageVolumes.list(context) }
     val currentVolume by app.prefs.recordingsVolumeFlow.collectAsState(initial = StorageVolumes.ID_DEFAULT)
     val folderUri by app.prefs.recordingsFolderUriFlow.collectAsState(initial = "")
+    var audioGranted by remember { mutableStateOf(StorageAccess.hasAudioReadPermission(context)) }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        audioGranted = StorageAccess.hasAudioReadPermission(context)
+        Log.i("FolderScan", "settingsAudioPermission: permission=${StorageAccess.audioReadPermission()} granted=$granted")
+        if (granted) {
+            scope.launch {
+                val indexed = app.indexSelectedFolder()
+                showMessage("Audio access granted${if (indexed > 0) " - imported $indexed existing recordings" else ""}")
+            }
+        } else {
+            scope.launch { showMessage("Audio access is needed to find existing recordings") }
+        }
+    }
 
     val folderLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -844,15 +862,7 @@ fun StorageSettingsSection(
         if (uri != null) {
             val uriString = uri.toString()
             val isTreeUri = uriString.startsWith("content://")
-            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            val permissionGranted = runCatching {
-                context.contentResolver.takePersistableUriPermission(uri, flags)
-            }.onSuccess {
-                Log.i("FolderScan", "folderPicker: persistable URI permission taken uri=$uriString readWrite=true")
-            }.onFailure {
-                Log.w("FolderScan", "folderPicker: failed to take persistable URI permission uri=$uriString", it)
-            }.isSuccess
+            val permissionGranted = SafFolderHelper.takePersistablePermission(context, uri)
             val resolved = StorageVolumes.resolveTreeUriToDir(context, uriString)
             Log.i("FolderScan", "folderPicker: selected uri=$uriString isTreeUri=$isTreeUri resolvedPath=${resolved?.absolutePath ?: "<unresolved>"} permissionGranted=$permissionGranted; triggering scan")
             scope.launch {
@@ -865,6 +875,9 @@ fun StorageSettingsSection(
                 val suffix = if (indexed > 0) " - imported $indexed existing recordings" else ""
                 val location = resolved?.absolutePath ?: StorageVolumes.folderDisplayName(context, uriString)
                 showMessage("Save folder: $location$suffix")
+            }
+            if (!StorageAccess.hasAudioReadPermission(context)) {
+                audioPermissionLauncher.launch(StorageAccess.audioReadPermission())
             }
         } else {
             Log.i("FolderScan", "folderPicker: no folder selected (uri=null)")
@@ -881,6 +894,16 @@ fun StorageSettingsSection(
 
     SettingSection(
         tiles = buildList {
+            if (!audioGranted) {
+                add(
+                    SettingTile.ActionTile(
+                        leading = { SettingsTileIcon(R.drawable.graphic_eq_24px) },
+                        title = "Grant audio file access",
+                        description = "Find existing recordings in shared storage",
+                        onClick = { audioPermissionLauncher.launch(StorageAccess.audioReadPermission()) }
+                    )
+                )
+            }
             add(
                 SettingTile.DialogOptionTile(
                     leading = { SettingsTileIcon(R.drawable.storage_24px) },

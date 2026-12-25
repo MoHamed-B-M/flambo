@@ -9,6 +9,7 @@ import com.pranshulgg.recordmaster.core.data.FontPreferences
 import com.pranshulgg.recordmaster.core.data.PreferencesManager
 import com.pranshulgg.recordmaster.core.data.RecordingRepository
 import com.pranshulgg.recordmaster.core.data.RemoteConfigManager
+import com.pranshulgg.recordmaster.core.data.StorageAccess
 import com.pranshulgg.recordmaster.core.data.StorageVolumes
 import com.pranshulgg.recordmaster.core.data.StorageWatcher
 import com.pranshulgg.recordmaster.core.playback.PlaybackController
@@ -54,14 +55,11 @@ class RecordMasterApp : Application() {
             dirProvider = { recordingsDir() },
             garbageDirProvider = { garbageDir() },
             appContext = this,
-            // Only use document-tree indexing when the picked folder has no
-            // plain File path; otherwise the File-based scan already covers it
-            // and indexing the same file twice would create duplicate rows.
-            safFolderUriProvider = {
-                if (recordingsFolderUri.isNotBlank() &&
-                    StorageVolumes.resolveTreeUriToDir(this, recordingsFolderUri) == null
-                ) recordingsFolderUri else ""
-            }
+            // SAF trees must be indexed via DocumentFile on Android 11+ even
+            // when they resolve to a plain path: scoped storage blocks File
+            // listing of shared folders, and using one identifier per file
+            // avoids duplicate File/URI rows.
+            safFolderUriProvider = { recordingsFolderUri }
         )
     }
 
@@ -124,7 +122,7 @@ class RecordMasterApp : Application() {
         recordingPrefix = runCatching { prefs.recordingPrefix() }
             .getOrDefault(PreferencesManager.DEFAULT_PREFIX)
         val resolved = runCatching { recordingsDir().absolutePath }.getOrDefault("?")
-        Log.i("FolderScan", "warmUpStorage: volumeId=$storageVolumeId folderUri=${if (recordingsFolderUri.isBlank()) "<none>" else recordingsFolderUri} resolvedDir=$resolved isTreeUri=${recordingsFolderUri.startsWith("content://")}")
+        Log.i("FolderScan", "warmUpStorage: volumeId=$storageVolumeId folderUri=${if (recordingsFolderUri.isBlank()) "<none>" else recordingsFolderUri} resolvedDir=$resolved isTreeUri=${recordingsFolderUri.startsWith("content://")} audioPermission=${StorageAccess.hasAudioReadPermission(this)} filesystemScan=${StorageAccess.canScanFilesystem(this, recordingsDir())}")
 
         val added = runCatching { repository.syncExternalFiles() }
             .onFailure { Log.e("FolderScan", "warmUpStorage: syncExternalFiles failed", it) }

@@ -1,7 +1,6 @@
 package com.pranshulgg.recordmaster.core.data
 
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 
@@ -18,13 +17,8 @@ object SafFolderHelper {
         }
     }
 
-    fun takePersistablePermission(context: Context, uri: Uri) {
-        try {
-            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            context.contentResolver.takePersistableUriPermission(uri, flags)
-        } catch (_: Exception) {
-        }
-    }
+    fun takePersistablePermission(context: Context, uri: Uri): Boolean =
+        StorageAccess.takePersistablePermission(context, uri)
 
     fun createFile(context: Context, treeUriString: String, displayName: String, mimeType: String): Uri? {
         if (treeUriString.isBlank()) return null

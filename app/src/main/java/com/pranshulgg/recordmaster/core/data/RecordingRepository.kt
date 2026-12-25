@@ -413,7 +413,7 @@ class RecordingRepository(
                     val ext = file.extension.lowercase()
                     val mime = guessMimeType(file.name)
                     val reason = when {
-                        ext !in AUDIO_EXTENSIONS -> "skip:unsupported-extension"
+                        !isSupportedAudio(file.name, mime) -> "skip:unsupported-extension"
                         file.name.startsWith(TEMP_PREFIX) -> "skip:temp-prefix"
                         file.nameWithoutExtension.endsWith(ENHANCED_SUFFIX) -> "skip:enhanced-copy"
                         !known.add(file.absolutePath) -> "skip:already-known"
@@ -569,7 +569,7 @@ class RecordingRepository(
             val path = doc.uri.toString()
             seen++
             val reason = when {
-                ext !in AUDIO_EXTENSIONS -> "skip:unsupported-extension"
+                !isSupportedAudio(name, mime) -> "skip:unsupported-extension"
                 name.startsWith(TEMP_PREFIX) -> "skip:temp-prefix"
                 name.substringBeforeLast('.', name).endsWith(ENHANCED_SUFFIX) -> "skip:enhanced-copy"
                 !known.add(path) -> "skip:already-known"
@@ -601,8 +601,8 @@ class RecordingRepository(
     private suspend fun insertForeignDocument(doc: DocumentFile, path: String, trashed: Boolean): Boolean {
         val name = doc.name ?: "Recording"
         val modified = runCatching { doc.lastModified() }.getOrDefault(0L).takeIf { it > 0 } ?: System.currentTimeMillis()
-        val durationMs = readDuration(path)
         val size = runCatching { doc.length() }.getOrDefault(0L).takeIf { it > 0 } ?: 0L
+        val durationMs = readDurationWithFallback(name, path, size, modified)
         val title = name.substringBeforeLast('.', name).ifBlank { "Recording" }
         val row = Recording(
             title = title,
@@ -672,7 +672,7 @@ class RecordingRepository(
                 val path = uri.toString()
                 val reason = when {
                     name.isBlank() -> "skip:no-name"
-                    ext !in AUDIO_EXTENSIONS -> "skip:unsupported-extension"
+                    !isSupportedAudio(name, mime) -> "skip:unsupported-extension"
                     name.startsWith(TEMP_PREFIX) -> "skip:temp-prefix"
                     name.substringBeforeLast('.', name).endsWith(ENHANCED_SUFFIX) -> "skip:enhanced-copy"
                     !known.add(path) -> "skip:already-known"
@@ -685,7 +685,9 @@ class RecordingRepository(
                 val imported = runCatching {
                     val createdAt = modifiedSec.takeIf { it > 0 }?.let { it * 1000L }
                         ?: System.currentTimeMillis()
-                    val durationMs = readDuration(path)
+                    val durationMs = readDurationWithFallback(
+                        name, path, size.coerceAtLeast(0L), createdAt
+                    )
                     val title = name.substringBeforeLast('.', name).ifBlank { "Recording" }
                     dao.insert(
                         Recording(
@@ -722,7 +724,8 @@ class RecordingRepository(
 
     private suspend fun insertForeignFile(file: File, path: String, trashed: Boolean): Boolean {
         val modified = file.lastModified().takeIf { it > 0 } ?: System.currentTimeMillis()
-        val durationMs = readDuration(path)
+        val size = file.length().takeIf { it > 0 } ?: 0L
+        val durationMs = readDurationWithFallback(file.name, path, size, modified)
         return runCatching {
             dao.insert(
                 Recording(
@@ -733,11 +736,47 @@ class RecordingRepository(
                     isTrashed = trashed,
                     trashedAt = if (trashed) modified else null,
                     quality = "HIGH",
-                    fileSize = file.length().takeIf { it > 0 } ?: 0L,
+                    fileSize = size,
                     duration = durationMs
                 )
             )
         }.isSuccess
+    }
+
+    /**
+     * Reads duration when MediaMetadataRetriever can decode the file; when it
+     * cannot, the file is still imported using DocumentFile/File metadata
+     * (name without extension, size, lastModified) instead of being skipped.
+     */
+    private fun readDurationWithFallback(
+        name: String,
+        path: String,
+        size: Long,
+        modified: Long
+    ): Long {
+        val durationMs = readDuration(path)
+        if (durationMs <= 0L) {
+            Log.i(
+                TAG,
+                "metadata fallback name=$name size=$size lastModified=$modified " +
+                    "title=${name.substringBeforeLast('.', name)} (duration unavailable)"
+            )
+        }
+        return durationMs
+    }
+
+    /**
+     * Accepts any supported audio file regardless of Flambo naming convention
+     * or DB history. DocumentFile/MediaStore may report a generic MIME type for
+     * valid `.m4a` files, so MIME is considered in addition to the extension.
+     */
+    private fun isSupportedAudio(name: String, mime: String? = null): Boolean {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        val normalizedMime = mime?.trim()?.lowercase().orEmpty()
+        return ext in AUDIO_EXTENSIONS ||
+            normalizedMime.startsWith("audio/") ||
+            normalizedMime == "application/ogg" ||
+            (ext == "m4a" && normalizedMime == "video/mp4")
     }
 
     private fun readDuration(path: String): Long {

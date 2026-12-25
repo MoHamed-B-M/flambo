@@ -46,6 +46,23 @@ class ReleaseNotesFormatterTest {
     }
 
     @Test
+    fun stripsLeadingHeroImages() {
+        val raw = """
+            ![Flambo in action](https://raw.githubusercontent.com/MoHamed-B-M/flambo/2.0/screenshots/flambo.gif)
+
+            # Flambo 2.1.1
+
+            ## Design & Experience
+            * **Simpler settings index:** Short titles.
+        """.trimIndent()
+
+        assertEquals(
+            "Design & Experience\n• Simpler settings index: Short titles.",
+            ReleaseNotesFormatter.toViewMode(raw),
+        )
+    }
+
+    @Test
     fun collapsesBlankLinesAndHandlesBlankInput() {
         val raw = "First paragraph.\n\n\n\n\nSecond paragraph."
         assertEquals("First paragraph.\n\nSecond paragraph.", ReleaseNotesFormatter.toViewMode(raw))

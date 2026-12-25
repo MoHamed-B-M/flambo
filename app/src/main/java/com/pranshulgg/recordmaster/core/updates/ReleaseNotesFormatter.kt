@@ -6,6 +6,7 @@ package com.pranshulgg.recordmaster.core.updates
  */
 object ReleaseNotesFormatter {
 
+    private val IMAGES = Regex("(?m)^[ \\t]*!\\[[^\\]]*\\]\\([^)]+\\)[ \\t]*(?:\\n|$)")
     private val TOP_VERSION_HEADING = Regex("^#[ \t]+Flambo[ \t]+\\S+[^\n]*(?:\n|$)")
     private val HEADING_MARKERS = Regex("(?m)^[ \t]*#{1,6}[ \t]+")
     private val LINKS = Regex("\\[([^\\]]+)\\]\\(([^)]+)\\)")
@@ -21,6 +22,9 @@ object ReleaseNotesFormatter {
     fun toViewMode(rawMarkdown: String): String {
         var text = rawMarkdown.replace("\r\n", "\n").replace("\r", "\n").trim()
         if (text.isEmpty()) return ""
+
+        // Hero images belong on GitHub, not in the plain-text update sheet.
+        text = IMAGES.replace(text, "")
 
         // The update sheet already shows the version, so drop the duplicate top title.
         text = TOP_VERSION_HEADING.replaceFirst(text, "")
